@@ -3,15 +3,19 @@
     let lastSnapshot = null;
     let lastSceneId = '';
     let applyingProject = false;
+    let contextSequence = 0;
+    let pendingContext = null;
 
     function syncContext() {
         if (!window.StoryWorkspace || applyingProject) return;
         const snapshot = nativeEditorState.snapshot;
         const sceneId = nativeEditorState.activeSceneId || '';
-        if (snapshot === lastSnapshot && sceneId === lastSceneId) return;
-        const forceScene = !!lastSnapshot && lastSnapshot.project?.id === snapshot?.project?.id && sceneId !== lastSceneId;
-        lastSnapshot = snapshot;
-        lastSceneId = sceneId;
+        if (pendingContext?.snapshot === snapshot && pendingContext.sceneId === sceneId) return pendingContext.promise;
+        if (!pendingContext && snapshot === lastSnapshot && sceneId === lastSceneId) return Promise.resolve(true);
+        const previousSnapshot = pendingContext?.snapshot || lastSnapshot;
+        const previousSceneId = pendingContext?.sceneId ?? lastSceneId;
+        const forceScene = !!previousSnapshot && previousSnapshot.project?.id === snapshot?.project?.id && sceneId !== previousSceneId;
+        const sequence = ++contextSequence;
         const project = snapshot && snapshot.project;
         const model = project ? {
             ...project,
@@ -23,7 +27,30 @@
                     ? snapshot.sceneContents[scene.id] : scene.content || ''
             }))
         } : null;
-        return window.StoryWorkspace.setContext({ project: model, sceneId, forceScene });
+        let loading;
+        try { loading = window.StoryWorkspace.setContext({ project: model, sceneId, forceScene }); }
+        catch { loading = false; }
+        const promise = Promise.resolve(loading).then(success => {
+            if (sequence !== contextSequence) return false;
+            if (success !== true || snapshot !== nativeEditorState.snapshot || sceneId !== (nativeEditorState.activeSceneId || '')) {
+                lastSnapshot = null;
+                lastSceneId = '';
+                return false;
+            }
+            lastSnapshot = snapshot;
+            lastSceneId = sceneId;
+            return true;
+        }, () => {
+            if (sequence === contextSequence) {
+                lastSnapshot = null;
+                lastSceneId = '';
+            }
+            return false;
+        }).finally(() => {
+            if (pendingContext?.promise === promise) pendingContext = null;
+        });
+        pendingContext = { snapshot, sceneId, promise };
+        return promise;
     }
 
     async function prepareMutation(options = {}) {
