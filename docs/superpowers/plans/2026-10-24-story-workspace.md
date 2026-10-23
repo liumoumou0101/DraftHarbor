@@ -56,11 +56,11 @@ Backend module exports default async methods `listSessions(options)`, `getSessio
 
 **Interfaces:** Produces the shared HTTP service contract. Consumes existing project service, project write lock, artifact store/application service and generation bridge. Does not edit global controller/server/UI/package files.
 
-- [ ] Write failing domain/service tests for protected passages, exact range replacement, evidence validation, semantic categories, invalid model JSON, explicit-only style, no candidate canon, stale source/brief, two projects, failed/cancelled/interrupted generation, idempotent adoption and scene-scoped undo conflicts.
-- [ ] Run tests and verify missing functionality causes failure.
-- [ ] Implement persisted sessions, bounded prompt assembly, trusted provider invocation, async jobs and progress, prepare/draft/review/repair/extract, manual candidate history and deterministic validation. Preserve intentional ambiguity and malformed output as a readable failure. Carry selected direction and original author prose explicitly; do not infer style from approved drafts.
-- [ ] Reuse artifact/application infrastructure for adoption. Store transaction intent before applying and recover cleanly after application success/session-save failure. Only adopted, source-valid selected proposals enter future context. Undo checks current target content/version and leaves unrelated scenes untouched.
-- [ ] Run focused tests and relevant existing application tests; self-review. Report files, exact interface details and commands. Root handles commits to avoid shared Git index races.
+- [x] Write failing domain/service tests for protected passages, exact range replacement, evidence validation, semantic categories, invalid model JSON, explicit-only style, no candidate canon, stale source/brief, two projects, failed/cancelled/interrupted generation, idempotent adoption and scene-scoped undo conflicts.
+- [x] Run tests and verify missing functionality causes failure.
+- [x] Implement persisted sessions, bounded prompt assembly, trusted provider invocation, async jobs and progress, prepare/draft/review/repair/extract, manual candidate history and deterministic validation. Preserve intentional ambiguity and malformed output as a readable failure. Carry selected direction and original author prose explicitly; do not infer style from approved drafts.
+- [x] Reuse artifact/application infrastructure for adoption. Store transaction intent before applying and recover cleanly after application success/session-save failure. Only adopted, source-valid selected proposals enter future context. Undo checks current target content/version and leaves unrelated scenes untouched.
+- [x] Run focused tests and relevant existing application tests; self-review. Report files, exact interface details and commands. Root handles commits to avoid shared Git index races.
 
 ### Task 2: Scene-first primary workflow workspace
 
@@ -68,11 +68,11 @@ Backend module exports default async methods `listSessions(options)`, `getSessio
 
 **Interfaces:** Consumes shared HTTP contract. Exports `window.bindStoryWorkspace()`, `window.renderStoryWorkspace()`, `window.openStoryWorkspace()`, and optional `window.StoryWorkspace` lifecycle guards. Root wires scripts/hooks and project lifecycle. Use unique `data-story-*` attributes. Do not duplicate legacy workflow data attributes.
 
-- [ ] Inspect existing writer desk visual language and workflow fragment; design paper/day and ink/night workspace with readable prose and focused author decision controls.
-- [ ] Implement scene rail/session resume, three optional entry modes, concise brief, explore/direct draft actions, decision choice with cost/consequence, original/candidate view, editable candidate history, persistent visual repair selection, protected passages/style drawer, evidence-linked findings and selectable knowledge proposals, explicit adopt and undo, next scene and advanced-workflow access.
-- [ ] Preserve author input focus/drafts during polling; serialize saves, fence project/session requests, handle failed save and provider errors without data loss. Never auto-adopt. Add cancellation and accessible busy/status labels. Ensure source/candidate distinction remains unambiguous.
-- [ ] Keep existing workflow subtree intact under advanced access; reader-transfer elements remain available. No appearance selector between old/new workflow. Theme toggle only changes palette.
-- [ ] Run syntax/lint and meaningful browser-independent behavior tests where possible. Provide integration needs and verification notes. Root handles commits.
+- [x] Inspect existing writer desk visual language and workflow fragment; design paper/day and ink/night workspace with readable prose and focused author decision controls.
+- [x] Implement scene rail/session resume, three optional entry modes, concise brief, explore/direct draft actions, decision choice with cost/consequence, original/candidate view, editable candidate history, persistent visual repair selection, protected passages/style drawer, evidence-linked findings and selectable knowledge proposals, explicit adopt and undo, next scene and advanced-workflow access.
+- [x] Preserve author input focus/drafts during polling; serialize saves, fence project/session requests, handle failed save and provider errors without data loss. Never auto-adopt. Add cancellation and accessible busy/status labels. Ensure source/candidate distinction remains unambiguous.
+- [x] Keep existing workflow subtree intact under advanced access; reader-transfer elements remain available. No appearance selector between old/new workflow. Theme toggle only changes palette.
+- [x] Run syntax/lint and meaningful browser-independent behavior tests where possible. Provide integration needs and verification notes. Root handles commits.
 
 ### Task 3: Integration, acceptance and safe delivery
 
@@ -80,9 +80,10 @@ Backend module exports default async methods `listSessions(options)`, `getSessio
 
 **Interfaces:** Wires Task 1 methods to HTTP contract, Task 2 hooks to project/view lifecycle. Uses existing save guards and refresh mechanisms; does not silently discard writer candidates.
 
-- [ ] Write endpoint/integration regression tests and a standalone loopback-provider temporary story fixture. Run to confirm missing route/integration failures.
-- [ ] Wire narrow controller/server routes with sanitized inputs/errors, body limits from existing server, 409 conflicts and actual project guards. Wire workspace load/render and advanced workflow handoffs.
-- [ ] Verify full cycle against local fixture: prepare, select, draft, source unchanged, repair exact selected span, review evidence, adopt selected state, undo, repeat/reload, provider failure, cancellation, source conflict, project switch and next scene.
-- [ ] Run full npm test and package smoke; inspect UI through CUA at 1280/1440/1920 and day/night, save screenshots. Fix issues then re-run affected checks.
-- [ ] Run independent scoped reviews and final whole-branch review; resolve findings. Update spec/plan to describe shipped behavior, not abandoned ideas.
-- [ ] Verify library hashes, integrate locally, package new release, update launcher, save Chinese handoff with limitations and rollback. Preserve old package and backup. Finally normal Windows shutdown without forced close.
+- [x] Write endpoint/integration regression tests and a standalone loopback-provider temporary story fixture. Run to confirm missing route/integration failures.
+- [x] Wire narrow controller/server routes with sanitized inputs/errors, body limits from existing server, 409 conflicts and actual project guards. Wire workspace load/render and advanced workflow handoffs.
+- [x] Verify full cycle against local fixture: prepare, select, draft, source unchanged, repair exact selected span, review evidence, adopt selected state, undo, repeat/reload, provider failure, cancellation, source conflict, project switch and next scene.
+- [x] Run full npm test and package smoke; inspect UI through CUA at 1280/1440/1920 and day/night, save screenshots. Fix issues then re-run affected checks.
+- [x] Run independent scoped reviews and final whole-branch review; resolve findings. Update spec/plan to describe shipped behavior, not abandoned ideas.
+- [x] Verify library hashes, integrate locally, package new release, update launcher, save Chinese handoff with limitations and rollback. Preserve old package and backup. Normal Windows shutdown without forced close is the final authorized operation after the saved handoff.
+
