@@ -12,6 +12,14 @@ const source = {
   candidateId: "c",
   digest: d.digest("他声称门开着。"),
 };
+assert.deepStrictEqual(d.evidence({ quote: '灯塔' }, '🌊海边灯塔。'), { quote: '灯塔', start: 4, end: 6 });
+assert.deepStrictEqual(d.evidence({ quote: '灯塔', start: 3, end: 5 }, '🌊海边灯塔。'), { quote: '灯塔', start: 4, end: 6 });
+assert.throws(() => d.evidence({ quote: '灯塔' }, '灯塔旁还有灯塔。'), /证据/);
+assert.throws(() => d.evidence({ quote: '灯塔', start: 1, end: 3 }, '灯塔旁还有灯塔。'), /证据/);
+assert.deepStrictEqual(d.evidence({ quote: '灯塔', start: 5, end: 7 }, '灯塔旁还有灯塔。'), { quote: '灯塔', start: 5, end: 7 });
+assert.throws(() => d.evidence({ quote: '虚构引文' }, '只有灯塔。'), /证据/);
+assert.throws(() => d.evidence({ quote: 'aa' }, 'aaa'), /证据/, 'overlapping occurrences are ambiguous');
+assert.throws(() => d.validateKnowledge({ kind: 'world', certainty: 'explicit', text: '门开着', quote: '门开着', start: 0, end: 3 }, '🌊他说：“门开着。”', source), /客观/, 'attribution uses resolved UTF16 offsets');
 assert.throws(() =>
   d.validateKnowledge(
     {

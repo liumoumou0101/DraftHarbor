@@ -42,6 +42,7 @@ Base `/api/story-sessions`. All successes contain `{ok:true}`; session responses
 - POST `/start` `{projectId,sessionId,expectedRevision,action,range?,instruction?}` starts a background job and returns immediately. Actions: `prepare`, `draft`, `review`, `repair`, `extract`. Each is one bounded generation call. Poll GET session while job runs. `review` supplies findings and knowledge proposals; `extract` can inspect existing source when no candidate exists.
 - POST `/cancel` `{projectId,sessionId}` cancels its job.
 - POST `/refresh` `{projectId,sessionId,expectedRevision}` refreshes source/context; previous history stays, old candidates are not silently rebased.
+- POST `/revise` `{projectId,sessionId,expectedRevision}` explicitly creates a new candidate from the current authoritative source with fresh provenance, no model call and no manuscript write; old candidates remain unchanged.
 - POST `/adopt` `{projectId,sessionId,expectedRevision,candidateId,acceptedKnowledgeIds:[]}` adopts exact candidate and chosen proposals. Returns updated project.
 - POST `/undo` `{projectId,sessionId,expectedRevision,adoptionId}` restores only the target scene if unchanged since adoption. Returns updated project.
 

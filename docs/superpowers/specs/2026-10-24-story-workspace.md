@@ -19,6 +19,8 @@ The first complete release must deliver this loop, not merely a static demo. It 
 - Selected accepted knowledge becomes usable only when its candidate is adopted. Every entry retains scene, candidate and exact source quote. Later changed source makes evidence stale; it is excluded from authoritative context. Draft candidates and cancelled/failed requests never become canon.
 - Local repair only changes the exact selected range. Preserve all text outside it byte-for-byte. Protected sentences are deterministically validated for draft/edit/repair/adopt, not just requested in the prompt.
 - Existing scene selection and a new-scene affordance allow a complete next-scene loop. Existing advanced workflow remains accessible.
+- Authors can start a new revision directly from the current saved manuscript without calling a model. This creates a fresh separate candidate, preserves all older candidates and provenance, and supports continued work after adoption. Adopted versions have explicit labels rather than appearing as unexplained stale drafts.
+- Evidence is located by program: exact valid offsets are accepted; otherwise an exact unique quote can be resolved automatically. Missing or ambiguous quotes are rejected, with no fuzzy substitution. Models need not count UTF-16 positions for unique quotes.
 
 ## Reliability and boundaries
 

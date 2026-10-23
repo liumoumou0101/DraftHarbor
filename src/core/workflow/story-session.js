@@ -53,15 +53,19 @@ function evidence(item, text) {
   if (
     !item ||
     typeof item.quote !== "string" ||
-    !item.quote ||
-    !Number.isInteger(item.start) ||
-    !Number.isInteger(item.end) ||
-    item.start < 0 ||
-    item.end > text.length ||
-    text.slice(item.start, item.end) !== item.quote
+    !item.quote
   )
     throw new Error("证据引文与正文位置不符");
-  return { quote: item.quote, start: item.start, end: item.end };
+  if (
+    Number.isInteger(item.start) && Number.isInteger(item.end) &&
+    item.start >= 0 && item.end <= text.length &&
+    text.slice(item.start, item.end) === item.quote
+  ) return { quote: item.quote, start: item.start, end: item.end };
+  const start = text.indexOf(item.quote);
+  // Search from the next code unit so overlapping matches are ambiguous too.
+  if (start < 0 || text.indexOf(item.quote, start + 1) !== -1)
+    throw new Error("证据引文与正文位置不符：重复引文需要有效的精确位置");
+  return { quote: item.quote, start, end: start + item.quote.length };
 }
 // A model can omit an attribution wrapper from its exact quote. Inspect the
 // enclosing sentence and quotation state instead of trusting that substring.

@@ -20,10 +20,11 @@ const {
     let reply = "候选正文。",
       held,
       fail = false,
-      lastContext;
+      lastContext, lastPrompt;
     const service = createStorySessionService({
-      generate: async ({ signal, context, onToken }) => {
+      generate: async ({ signal, context, prompt, onToken }) => {
         lastContext = context;
+        lastPrompt = prompt;
         onToken("进度");
         if (held) await held;
         if (signal.aborted)
@@ -66,7 +67,7 @@ const {
     const c = session.candidates[0];
     reply = JSON.stringify({
       findings: [
-        { kind: "craft", message: "可再展开", quote: "候选", start: 0, end: 2 },
+        { kind: "craft", message: "可再展开", quote: "候选" },
       ],
       knowledge: [
         {
@@ -74,13 +75,16 @@ const {
           certainty: "undecided",
           text: "等待揭晓",
           quote: "候选",
-          start: 0,
-          end: 2,
+          start: 99,
+          end: 101,
         },
       ],
     });
     await start("review");
     assert.strictEqual(session.candidates[0].review.knowledge.length, 1);
+    assert.strictEqual(session.candidates[0].review.knowledge[0].start, 0);
+    assert.strictEqual(session.candidates[0].review.findings[0].end, 2);
+    assert.match(lastPrompt, /offsets are optional/);
     assert.deepStrictEqual(
       (await service.listSessions(base)).knowledge,
       [],
@@ -378,6 +382,41 @@ const {
     assert.strictEqual(lastContext.originalAuthorProse, "作者原话");
     assert.strictEqual(lastContext.brief.styleExample, "");
     assert.ok(!lastContext.knowledge.some((k) => k.status !== "accepted"));
+    // Revising authoritative prose starts a fresh branch, never rebases history.
+    session = (await service.adoptCandidate({ ...args(), candidateId: session.activeCandidateId, acceptedKnowledgeIds: [] })).session;
+    const adoptedId = session.activeCandidateId;
+    const historyIds = session.candidates.map(c => c.id);
+    const adoptionRecords = JSON.stringify(session.adoptions);
+    await assert.rejects(() => service.reviseSource({ ...args(), expectedRevision: session.revision - 1 }), /变化/);
+    const authoritative = (await projects.openProject(dataRoot, projectId)).project;
+    const manuscriptBefore = JSON.stringify(authoritative);
+    const revisedResult = await service.reviseSource(args());
+    session = revisedResult.session;
+    const fresh = session.candidates.at(-1);
+    assert.strictEqual(revisedResult.project, undefined, 'revise creates a candidate without manuscript writes');
+    assert.strictEqual(JSON.stringify((await projects.openProject(dataRoot, projectId)).project), manuscriptBefore);
+    assert.strictEqual(fresh.origin, 'source');
+    assert.strictEqual(fresh.text, authoritative.scenes.find(s => s.id === session.sceneId).content);
+    assert.strictEqual(fresh.sourceDigest, session.source.digest);
+    assert.strictEqual(fresh.sourceUpdatedAt, session.source.updatedAt);
+    assert.strictEqual(fresh.selectedDecisionId, session.selectedDecisionId);
+    assert.ok(fresh.memoryDigest);
+    assert.strictEqual(fresh.stale, false);
+    assert.deepStrictEqual(session.candidates.slice(0, -1).map(c => c.id), historyIds);
+    assert.strictEqual(JSON.stringify(session.adoptions), adoptionRecords);
+    assert.ok(session.candidates.find(c => c.id === adoptedId).stale, 'old adopted candidate remains stale');
+    session = (await service.updateSession({ ...args(), candidateText: fresh.text + '。手写补充。' })).session;
+    reply = '修改';
+    held = new Promise(resolve => { release = resolve; });
+    session = (await service.startJob({ ...args(), action: 'repair', range: { start: 0, end: 2 } })).session;
+    await assert.rejects(() => service.reviseSource(args()), /进行/);
+    release(); held = null;
+    await settle();
+    assert.strictEqual(session.job.status, 'completed');
+    const finalText = session.candidates.at(-1).text;
+    session = (await service.adoptCandidate({ ...args(), candidateId: session.activeCandidateId, acceptedKnowledgeIds: [] })).session;
+    assert.strictEqual((await projects.openProject(dataRoot, projectId)).project.scenes.find(s => s.id === session.sceneId).content, finalText);
+    assert.ok(session.candidates.find(c => c.id === adoptedId).stale);
     const second = await projects.createProject(dataRoot, {
       id: "second-project",
       title: "独立项目",

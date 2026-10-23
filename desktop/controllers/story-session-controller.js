@@ -8,6 +8,7 @@ const ACTIONS = Object.freeze({
   start: { method: 'startJob', revision: true, fields: ['action', 'range', 'instruction'] },
   cancel: { method: 'cancelJob', fields: [] },
   refresh: { method: 'refreshSource', revision: true, fields: [] },
+  revise: { method: 'reviseSource', revision: true, fields: [] },
   adopt: { method: 'adoptCandidate', revision: true, fields: ['candidateId', 'acceptedKnowledgeIds'] },
   undo: { method: 'undoAdoption', revision: true, fields: ['adoptionId'] }
 });

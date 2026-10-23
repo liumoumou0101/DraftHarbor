@@ -4,7 +4,7 @@ const { createController } = require('../desktop/controllers/story-session-contr
 (async () => {
   const calls = [];
   const service = {};
-  ['listSessions', 'getSession', 'createSession', 'newScene', 'updateSession', 'startJob', 'cancelJob', 'refreshSource', 'adoptCandidate', 'undoAdoption'].forEach((name) => {
+  ['listSessions', 'getSession', 'createSession', 'newScene', 'updateSession', 'startJob', 'cancelJob', 'refreshSource', 'reviseSource', 'adoptCandidate', 'undoAdoption'].forEach((name) => {
     service[name] = async (options) => { calls.push({ name, options }); return { ok: true, session: { id: 'session-a' } }; };
   });
   const handler = createController({
@@ -33,6 +33,9 @@ const { createController } = require('../desktop/controllers/story-session-contr
   assert.strictEqual((await request('POST', '/api/story-sessions/update', [])).status, 400);
   assert.strictEqual((await request('POST', '/api/story-sessions/unknown', { projectId: 'p' })).status, 404);
   assert.strictEqual((await request('DELETE', '/api/story-sessions')).status, 405);
+  assert.strictEqual((await request('POST', '/api/story-sessions/revise', { projectId: 'p', sessionId: 's', expectedRevision: 3, candidateText: 'untrusted override' })).status, 200);
+  assert.strictEqual(calls.at(-1).name, 'reviseSource');
+  assert.strictEqual(calls.at(-1).options.candidateText, undefined);
   service.updateSession = async () => { const error = new Error('正文已更改，请刷新后再继续。'); error.code = 'story_conflict'; throw error; };
   const conflict = await request('POST', '/api/story-sessions/update', { projectId: 'p', sessionId: 's', expectedRevision: 2 });
   assert.strictEqual(conflict.status, 409);

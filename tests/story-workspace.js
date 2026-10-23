@@ -90,6 +90,21 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     const repair = harness(); let releaseRepair; const beforeRepair = session('repair'); beforeRepair.job = { action: 'repair', status: 'running' };
     repair.respond(request => request.url.endsWith('/create') ? { ok: true, session: beforeRepair } : request.url.includes('/session?') ? new Promise(resolve => { releaseRepair = () => resolve({ ok: true, session: { ...beforeRepair, revision: 2, activeCandidateId: 'repaired', candidates: [...beforeRepair.candidates, { ...beforeRepair.candidates[0], id: 'repaired', text: '修改后的正文' }], job: { action: 'repair', status: 'completed' } } }); }) : { ok: true, sessions: [] });
     await repair.host.StoryWorkspace.setContext({ project: project('repair') }); await tick(); repair.el('prose').selectionStart = 0; repair.el('prose').selectionEnd = 2; repair.el('prose').listeners.mouseup(); assert.strictEqual(repair.el('repair').hidden, false); releaseRepair(); await tick(); assert.strictEqual(repair.el('repair').hidden, true, 'successful repair clears range belonging to old candidate');
+    for (const hasAdoption of [false, true]) {
+        const revision = harness(); let persisted = session('revision');
+        if (hasAdoption) { persisted.candidates[0].stale = true; persisted.adoptions = [{ id: 'adoption', candidateId: 'candidate', status: 'applied', undoneAt: null }]; }
+        else { persisted.candidates = []; persisted.activeCandidateId = null; }
+        revision.respond(request => {
+            if (request.url.endsWith('/revise')) { persisted = { ...persisted, revision: persisted.revision + 1, activeCandidateId: 'source-copy', candidates: [...persisted.candidates, { id: 'source-copy', text: persisted.source.text, origin: 'source', createdAt: '2026-10-24', review: { findings: [], knowledge: [] } }] }; return { ok: true, session: persisted }; }
+            return request.url.endsWith('/create') || request.url.includes('/session?') ? { ok: true, session: persisted } : { ok: true, sessions: [] };
+        });
+        await revision.host.StoryWorkspace.setContext({ project: project('revision') });
+        assert.strictEqual(revision.el('revise').disabled, false, 'source revision available without generation and after adoption');
+        if (hasAdoption) { assert.strictEqual(revision.el('version-label').textContent, '已采用的版本'); assert.strictEqual(revision.el('adopt-label').textContent, '已采用的版本'); assert(revision.el('adopt-note').textContent.includes('从原稿继续修订')); assert(!revision.el('adopt-note').textContent.includes('重新生成')); revision.el('prose').selectionStart = 0; revision.el('prose').selectionEnd = 2; revision.el('prose').listeners.mouseup(); }
+        await revision.el('revise').onclick();
+        const request = revision.requests.find(item => item.url.endsWith('/revise')); assert.strictEqual(request.body.projectId, 'revision'); assert.strictEqual(request.body.sessionId, 'revision-session'); assert.strictEqual(request.body.expectedRevision, 1);
+        assert.strictEqual(revision.el('prose').value, persisted.source.text, 'source copy becomes separate editable candidate'); assert.strictEqual(revision.el('repair').hidden, true); assert(revision.el('history').children.some(option => option.textContent.includes('原稿修订'))); assert.strictEqual(persisted.candidates.length, hasAdoption ? 2 : 1, 'old candidate history remains');
+    }
     const storage = new Map(); const theme = harness(storage); theme.el('theme').onclick(); assert.strictEqual(theme.el('root').dataset.palette, 'night'); const nightReload = harness(storage); assert.strictEqual(nightReload.el('root').dataset.palette, 'night', 'night preference survives reload'); nightReload.el('theme').onclick(); const dayReload = harness(storage); assert.strictEqual(dayReload.el('root').dataset.palette, 'day', 'day preference survives reload'); assert.strictEqual(dayReload.el('theme').textContent, '夜读');
     console.log('story workspace: input acknowledgement, sequential revisions, failed-save retention and project fencing passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
