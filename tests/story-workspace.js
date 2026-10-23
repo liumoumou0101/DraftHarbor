@@ -1,0 +1,59 @@
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
+const { createBuffers } = require('../src/desktop/shell/story-workspace');
+
+class Element {
+    constructor() { this.dataset = {}; this.value = ''; this.children = []; this.listeners = {}; this.hidden = false; this.selectionStart = 0; this.selectionEnd = 0; }
+    append(...nodes) { this.children.push(...nodes); }
+    appendChild(node) { this.children.push(node); return node; }
+    replaceChildren(...nodes) { this.children = nodes; }
+    setAttribute(key, value) { this[key] = value; }
+    addEventListener(key, listener) { this.listeners[key] = listener; }
+    scrollIntoView() {}
+    focus() {}
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+}
+function harness(storage = new Map()) {
+    const elements = new Map(), requests = [], timers = [], host = { addEventListener() {}, dispatchEvent() {}, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } };
+    const element = key => { if (!elements.has(key)) elements.set(key, new Element()); return elements.get(key); };
+    const fields = ['intent', 'seedText', 'outcome', 'boundaries', 'protectedText', 'styleExample', 'styleNotes', 'targetChars'].map(name => { const input = new Element(); input.dataset.storyField = name; return input; });
+    const document = { activeElement: null, querySelector: selector => element(selector), querySelectorAll: selector => selector === '[data-story-field]' ? fields : [], createElement: () => new Element(), createTextNode: text => ({ textContent: text }) };
+    let responder;
+    const context = { window: host, document, globalThis: host, console, Map, Set, URLSearchParams, CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options?.detail; } }, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {}, fetch: async (url, options) => { const request = { url, body: options ? JSON.parse(options.body) : null }; requests.push(request); return { ok: true, json: () => responder(request) }; } };
+    host.document = document;
+    vm.runInNewContext(fs.readFileSync(require.resolve('../src/desktop/shell/story-workspace'), 'utf8'), context);
+    host.bindStoryWorkspace();
+    return { host, document, fields, requests, timers, el: name => element(`[data-story-${name}]`), respond: fn => { responder = fn; } };
+}
+function session(projectId, revision = 1, text = '候选原文') { return { id: projectId + '-session', projectId, sceneId: 'scene', title: projectId, revision, brief: { intent: '已保存意图' }, source: { text: '<script>原稿</script>' }, candidates: [{ id: 'candidate', text, createdAt: '2026-10-24', review: { findings: [], knowledge: [] } }], activeCandidateId: 'candidate', adoptions: [] }; }
+const project = id => ({ id, title: id, scenes: [{ id: 'scene', title: '第一幕' }] });
+const tick = () => new Promise(resolve => setImmediate(resolve));
+(async () => {
+    const buffers = createBuffers(); buffers.set('intent', '初稿'); const sent = buffers.snapshot(); buffers.set('intent', '请求期间的新修改'); buffers.acknowledge(sent); assert.strictEqual(buffers.get('intent').value, '请求期间的新修改'); assert(buffers.dirty); buffers.acknowledge(buffers.snapshot()); assert(!buffers.dirty);
+    const h = harness(); let stored = session('A'), releaseSave;
+    h.respond(request => request.url.includes('?projectId=') && !request.url.includes('/session?') ? { ok: true, sessions: [] } : request.url.endsWith('/create') ? { ok: true, session: stored } : request.url.endsWith('/update') ? new Promise(resolve => { releaseSave = () => { stored = { ...stored, revision: stored.revision + 1, brief: request.body.brief }; resolve({ ok: true, session: stored }); }; }) : { ok: true, session: stored });
+    await h.host.StoryWorkspace.setContext({ project: project('A') });
+    assert.strictEqual(h.el('brief').open, false, 'saved candidate opens in prose-first mode'); h.el('brief').open = true; h.host.renderStoryWorkspace(); assert.strictEqual(h.el('brief').open, true, 'poll/render preserves author decision to edit requirements');
+    assert.strictEqual(h.el('source').textContent, '<script>原稿</script>', 'source is rendered as literal text');
+    const intent = h.fields[0]; intent.value = '第一次修改'; h.document.activeElement = intent; intent.listeners.input();
+    const firstSave = h.host.StoryWorkspace.flush(); await tick();
+    intent.value = '保存途中继续修改'; intent.listeners.input(); releaseSave(); await firstSave;
+    assert(h.host.StoryWorkspace.hasUnsaved(), 'save acknowledgement must not erase newer input'); assert.strictEqual(intent.value, '保存途中继续修改', 'focused input remains intact');
+    const secondSave = h.host.StoryWorkspace.flush(); await tick(); releaseSave(); await secondSave;
+    assert.strictEqual(h.requests.filter(r => r.url.endsWith('/update'))[1].body.expectedRevision, 2, 'queued save uses returned revision');
+    assert.strictEqual(stored.brief.intent, '保存途中继续修改'); assert(!h.host.StoryWorkspace.hasUnsaved());
+    intent.value = '必须保留'; intent.listeners.input();
+    h.respond(request => { if (request.url.endsWith('/update')) throw new Error('磁盘暂不可用'); return { ok: true, sessions: [] }; });
+    assert.strictEqual(await h.host.StoryWorkspace.setContext({ project: project('B') }), false);
+    assert.strictEqual(h.host.StoryWorkspace.getSession().projectId, 'A', 'failed save prevents leaving original context'); assert(h.host.StoryWorkspace.hasUnsaved()); assert.strictEqual(intent.value, '必须保留');
+    const race = harness(); let releaseA;
+    race.respond(request => request.url.endsWith('/create') ? request.body.projectId === 'A' ? new Promise(resolve => { releaseA = () => resolve({ ok: true, session: session('A') }); }) : { ok: true, session: session('B') } : { ok: true, sessions: [] });
+    const openA = race.host.StoryWorkspace.setContext({ project: project('A') }); const duplicateA = race.host.StoryWorkspace.setContext({ project: project('A') }); assert.strictEqual(openA, duplicateA, 'duplicate concurrent context loads share one promise'); await tick(); assert.strictEqual(race.requests.filter(r => r.url.endsWith('/create')).length, 1);
+    await race.host.StoryWorkspace.setContext({ project: project('B') }); releaseA(); await openA;
+    assert.strictEqual(race.host.StoryWorkspace.getSession().projectId, 'B', 'late project response cannot replace active project');
+    assert.strictEqual(race.el('title').textContent, 'B');
+    const storage = new Map(); const theme = harness(storage); theme.el('theme').onclick(); assert.strictEqual(theme.el('root').dataset.palette, 'night'); const nightReload = harness(storage); assert.strictEqual(nightReload.el('root').dataset.palette, 'night', 'night preference survives reload'); nightReload.el('theme').onclick(); const dayReload = harness(storage); assert.strictEqual(dayReload.el('root').dataset.palette, 'day', 'day preference survives reload'); assert.strictEqual(dayReload.el('theme').textContent, '夜读');
+    console.log('story workspace: input acknowledgement, sequential revisions, failed-save retention and project fencing passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });
