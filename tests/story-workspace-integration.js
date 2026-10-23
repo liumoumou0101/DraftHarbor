@@ -65,6 +65,32 @@ const vm = require('vm');
   context.window.StoryWorkspace.setContext=()=>{throw Error('cached new context should not reload');};
   assert.strictEqual(await context.window.syncStoryWorkspaceContext(),true);
   context.nativeEditorState.snapshot=initialSnapshot;
+  // Match loadContext: a same-project refresh ignores sceneId unless forceScene is true.
+  context.nativeEditorState.snapshot = {...initialSnapshot};
+  context.nativeEditorState.activeSceneId = 'one';
+  let actualSession = null;
+  let failSceneSwitch = true;
+  const forcedAttempts = [];
+  context.window.StoryWorkspace.setContext = input => {
+    forcedAttempts.push(input);
+    if (actualSession?.projectId === input.project.id && (!input.forceScene || input.sceneId === actualSession.sceneId)) return true;
+    if (input.forceScene && failSceneSwitch) { failSceneSwitch = false; return false; }
+    actualSession = { projectId: input.project.id, sceneId: input.sceneId };
+    return true;
+  };
+  assert.strictEqual(await context.window.syncStoryWorkspaceContext(), true);
+  assert.strictEqual(actualSession.sceneId, 'one');
+  context.nativeEditorState.activeSceneId = 'two';
+  assert.strictEqual(await context.window.syncStoryWorkspaceContext(), false);
+  assert.strictEqual(actualSession.sceneId, 'one', 'failed flush retains old scene');
+  assert.strictEqual(await context.window.syncStoryWorkspaceContext(), true);
+  assert.strictEqual(actualSession.sceneId, 'two', 'retry must actually open requested scene instead of refreshing prior scene');
+  assert.strictEqual(forcedAttempts[forcedAttempts.length - 1].forceScene, true);
+  const successfulSwitchAttempts = forcedAttempts.length;
+  assert.strictEqual(await context.window.syncStoryWorkspaceContext(), true);
+  assert.strictEqual(forcedAttempts.length, successfulSwitchAttempts);
+  context.nativeEditorState.activeSceneId = 'one';
+  context.nativeEditorState.snapshot = initialSnapshot;
   context.nativeEditorState.generation = { pendingSceneId: 'one', text: '待采用内容' };
   await assert.rejects(context.window.prepareStoryWorkspaceMutation({ projectId: 'a', write: true }), /候选/);
   assert.strictEqual(await context.window.prepareStoryWorkspaceMutation({ projectId: 'a', write: false }), true);

@@ -5,6 +5,8 @@
     let applyingProject = false;
     let contextSequence = 0;
     let pendingContext = null;
+    // A failed flush leaves the previous story session in place; retry must still force the writer selection.
+    let forcedSwitchProjectId = null;
 
     function syncContext() {
         if (!window.StoryWorkspace || applyingProject) return;
@@ -14,7 +16,9 @@
         if (!pendingContext && snapshot === lastSnapshot && sceneId === lastSceneId) return Promise.resolve(true);
         const previousSnapshot = pendingContext?.snapshot || lastSnapshot;
         const previousSceneId = pendingContext?.sceneId ?? lastSceneId;
-        const forceScene = !!previousSnapshot && previousSnapshot.project?.id === snapshot?.project?.id && sceneId !== previousSceneId;
+        const forceScene = (!!previousSnapshot && previousSnapshot.project?.id === snapshot?.project?.id && sceneId !== previousSceneId)
+            || (!!sceneId && forcedSwitchProjectId === snapshot?.project?.id);
+        if (forceScene) forcedSwitchProjectId = snapshot.project.id;
         const sequence = ++contextSequence;
         const project = snapshot && snapshot.project;
         const model = project ? {
@@ -37,6 +41,7 @@
                 lastSceneId = '';
                 return false;
             }
+            forcedSwitchProjectId = null;
             lastSnapshot = snapshot;
             lastSceneId = sceneId;
             return true;
