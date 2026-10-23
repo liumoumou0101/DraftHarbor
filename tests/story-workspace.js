@@ -105,6 +105,55 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
         const request = revision.requests.find(item => item.url.endsWith('/revise')); assert.strictEqual(request.body.projectId, 'revision'); assert.strictEqual(request.body.sessionId, 'revision-session'); assert.strictEqual(request.body.expectedRevision, 1);
         assert.strictEqual(revision.el('prose').value, persisted.source.text, 'source copy becomes separate editable candidate'); assert.strictEqual(revision.el('repair').hidden, true); assert(revision.el('history').children.some(option => option.textContent.includes('原稿修订'))); assert.strictEqual(persisted.candidates.length, hasAdoption ? 2 : 1, 'old candidate history remains');
     }
+    // Destructive transitions must drain newer stamped input belonging to the old session.
+    for (const route of ['rail', 'rail-candidate', 'context', 'precondition', 'new-scene']) {
+        const move = harness(), old = session('owner'); old.sceneId = 'one'; old.id = 'owner-one'; let savedIntent = old.brief.intent; let releaseSave, releaseGate; let held = false;
+        const twoSceneProject = { ...project('owner'), scenes: [{ id: 'one', title: '一' }, { id: 'two', title: '二' }] };
+        move.respond(request => {
+            if (request.url.endsWith('/create')) { if (request.body.projectId === 'owner' && request.body.sceneId === 'one') return { ok: true, session: old }; return { ok: true, session: { ...session(request.body.projectId), id: request.body.projectId + '-' + request.body.sceneId, sceneId: request.body.sceneId } }; }
+            if (request.url.endsWith('/update')) { const finish = () => { savedIntent = request.body.candidateText ?? request.body.brief?.intent ?? savedIntent; old.brief = request.body.brief || old.brief; old.revision++; return { ok: true, session: { ...old } }; }; if (['rail', 'rail-candidate', 'context'].includes(route) && !held) { held = true; return new Promise(resolve => { releaseSave = () => resolve(finish()); }); } return finish(); }
+            if (request.url.endsWith('/new-scene')) return new Promise(resolve => { releaseGate = () => resolve({ ok: true, session: { ...session('owner'), id: 'owner-new', sceneId: 'new' }, project: { ...twoSceneProject, scenes: [...twoSceneProject.scenes, { id: 'new' }] } }); });
+            return { ok: true, sessions: [] };
+        });
+        await move.host.StoryWorkspace.setContext({ project: twoSceneProject, sceneId: 'one' });
+        if (route === 'precondition') move.host.prepareStoryWorkspaceMutation = () => new Promise(resolve => { releaseGate = resolve; });
+        const edit = text => { const input = route === 'rail-candidate' ? move.el('prose') : move.fields[0]; input.value = text; input.listeners.input(); };
+        edit('first edit');
+        const switching = route === 'context' ? move.host.StoryWorkspace.setContext({ project: project('other') }) : route === 'new-scene' ? move.el('next').onclick() : move.el('scenes').children[1].onclick();
+        await tick(); assert.strictEqual(move.fields[0].disabled, true, route + ' locks editing throughout transition'); edit('newer edit during ' + route); if (releaseSave) releaseSave(); if (releaseGate) releaseGate(); await switching;
+        assert.strictEqual(savedIntent, 'newer edit during ' + route, route + ' transition persists newer old-session edit before replacing buffers');
+        assert(!move.host.StoryWorkspace.hasUnsaved()); assert(move.requests.filter(request => request.url.endsWith('/update')).every(request => request.body.projectId === 'owner' && request.body.sessionId === 'owner-one'), 'newer edits are saved to owning old session');
+    }
+    for (const phase of ['precondition', 'response']) {
+        const race = harness(); let release;
+        race.respond(request => {
+            if (request.url.endsWith('/create')) return { ok: true, session: session(request.body.projectId) };
+            if (request.url.endsWith('/new-scene')) return new Promise(resolve => { release = () => resolve({ ok: true, session: { ...session('old-project'), id: 'created-old', sceneId: 'new' }, project: project('old-project') }); });
+            return { ok: true, sessions: [] };
+        });
+        await race.host.StoryWorkspace.setContext({ project: project('old-project') });
+        if (phase === 'precondition') race.host.prepareStoryWorkspaceMutation = options => options.projectId === 'old-project' ? new Promise(resolve => { release = resolve; }) : Promise.resolve(true);
+        const next = race.el('next').onclick(); await tick(); await race.host.StoryWorkspace.setContext({ project: project('new-project') }); release(); await next;
+        assert.strictEqual(race.host.StoryWorkspace.getSession().projectId, 'new-project', phase + ' completion cannot replace newer project');
+        if (phase === 'precondition') assert(!race.requests.some(request => request.url.endsWith('/new-scene')), 'stale precondition must not send next-scene request to another project');
+    }
+    const failedMove = harness(); let rejectSave; const failedOwner = session('failed-owner');
+    failedMove.respond(request => request.url.endsWith('/create') ? { ok: true, session: failedOwner } : request.url.endsWith('/update') ? new Promise((_resolve, reject) => { rejectSave = reject; }) : { ok: true, sessions: [] });
+    await failedMove.host.StoryWorkspace.setContext({ project: { ...project('failed-owner'), scenes: [{ id: 'scene' }, { id: 'two' }] } });
+    failedMove.fields[0].value = 'first'; failedMove.fields[0].listeners.input(); const failedSwitch = failedMove.el('scenes').children[1].onclick(); await tick(); failedMove.fields[0].value = 'newer retained after failed save'; failedMove.fields[0].listeners.input(); rejectSave(Error('disk unavailable')); await failedSwitch;
+    assert.strictEqual(failedMove.host.StoryWorkspace.getSession().sceneId, 'scene'); assert(failedMove.host.StoryWorkspace.hasUnsaved()); assert.strictEqual(failedMove.fields[0].value, 'newer retained after failed save');
+    for (const change of ['manual', 'review']) {
+        const knowledge = harness(); let stored = session('knowledge'); stored.job = { action: 'draft', status: 'cancelled' }; const proposal = id => ({ id, kind: 'world', certainty: 'explicit', text: id, quote: '候选', start: 0, end: 2 }); stored.candidates[0].review.knowledge = [proposal('old-knowledge')]; let adoptedIds;
+        knowledge.respond(request => {
+            if (request.url.endsWith('/update')) { stored = { ...stored, revision: stored.revision + 1, activeCandidateId: 'manual', candidates: [...stored.candidates, { ...stored.candidates[0], id: 'manual', text: request.body.candidateText, review: { findings: [], knowledge: [] } }] }; }
+            if (request.url.endsWith('/adopt')) adoptedIds = request.body.acceptedKnowledgeIds;
+            return request.url.endsWith('/create') || request.url.includes('/session?') || request.body ? { ok: true, session: stored } : { ok: true, sessions: [] };
+        });
+        await knowledge.host.StoryWorkspace.setContext({ project: project('knowledge') }); const check = knowledge.el('knowledge').children[0].children[1].children[0]; check.checked = true; check.onchange();
+        if (change === 'manual') { knowledge.el('prose').value = '手动修改后的正文'; knowledge.el('prose').listeners.input(); await knowledge.host.StoryWorkspace.flush(); }
+        else { stored = { ...stored, revision: 2, candidates: [{ ...stored.candidates[0], review: { findings: [], knowledge: [proposal('new-knowledge')] } }] }; await knowledge.host.StoryWorkspace.setContext({ project: project('knowledge') }); const freshCheck = knowledge.el('knowledge').children[0].children[1].children[0]; freshCheck.checked = true; freshCheck.onchange(); }
+        await knowledge.el('adopt').onclick(); assert.deepStrictEqual(Array.from(adoptedIds), change === 'manual' ? [] : ['new-knowledge'], change + ' adopts only selected valid current proposals'); assert(knowledge.el('status').textContent.includes('已采用'), 'successful adoption status is not overridden by historical cancelled generation');
+    }
     const storage = new Map(); const theme = harness(storage); theme.el('theme').onclick(); assert.strictEqual(theme.el('root').dataset.palette, 'night'); const nightReload = harness(storage); assert.strictEqual(nightReload.el('root').dataset.palette, 'night', 'night preference survives reload'); nightReload.el('theme').onclick(); const dayReload = harness(storage); assert.strictEqual(dayReload.el('root').dataset.palette, 'day', 'day preference survives reload'); assert.strictEqual(dayReload.el('theme').textContent, '夜读');
     console.log('story workspace: input acknowledgement, sequential revisions, failed-save retention and project fencing passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -30,6 +30,35 @@ async function setIllustrated(page) {
     await page.waitForFunction(() => document.querySelector('[data-reader-content] > .desktop-reader-page-deck > .desktop-reader-page')?.getBoundingClientRect().width > 100);
 }
 
+async function waitForSettledFlow(page) {
+    // ResizeObserver waits 160ms before scheduling a further 120ms reflow.
+    // Mode alone is observable before that reflow's scroll-restoration RAF.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+        let frame, previousKey = '', previousNode, stableSince = performance.now();
+        const timeout = setTimeout(() => {
+            cancelAnimationFrame(frame);
+            reject(new Error(`Flow layout did not settle within 10s: ${previousKey}`));
+        }, 10000);
+        const sample = () => {
+            const content = document.querySelector('[data-reader-content]');
+            const bounds = content?.getBoundingClientRect();
+            const locator = window.captureReaderPositionLocator();
+            const renderedSize = readerState.renderedViewportSize;
+            const ready = readerState.effectiveLayoutMode === 'flow' && content?.clientWidth > 0 && content.clientHeight > 0
+                && renderedSize === `${content.clientWidth}x${content.clientHeight}`
+                && (!document.fonts || document.fonts.status === 'loaded') && locator;
+            const key = JSON.stringify([ready, renderedSize, bounds?.x, bounds?.y, bounds?.width, bounds?.height,
+                content?.scrollHeight, content?.scrollTop, locator?.blockId, locator?.offset]);
+            const node = content?.firstElementChild;
+            if (!ready || key !== previousKey || node !== previousNode) stableSince = performance.now();
+            previousKey = key; previousNode = node;
+            if (ready && performance.now() - stableSince >= 350) { clearTimeout(timeout); resolve(); return; }
+            frame = requestAnimationFrame(sample);
+        };
+        frame = requestAnimationFrame(sample);
+    }));
+}
+
 (async () => {
     const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'draftharbor-illustrated-ui-'));
     let servers;
@@ -332,6 +361,7 @@ async function setIllustrated(page) {
 
         await page.setViewportSize({ width: 1280, height: 360 });
         await page.waitForFunction(() => readerState.effectiveLayoutMode === 'flow');
+        await waitForSettledFlow(page);
         assert.strictEqual(await page.locator('[data-reader-illustration-view]').isVisible(), true, 'low-height flow fallback must retain access to images');
         const reviewFailures = [];
         const checkReview = (name, check) => {
@@ -342,7 +372,7 @@ async function setIllustrated(page) {
             content.scrollTop = 379;
             content.dispatchEvent(new Event('scroll'));
         });
-        await page.waitForTimeout(180);
+        await waitForSettledFlow(page);
         const beforeFlowWrite = await page.evaluate(() => {
             const content = document.querySelector('[data-reader-content]');
             const bounds = content.getBoundingClientRect();

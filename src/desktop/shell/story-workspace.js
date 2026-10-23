@@ -33,9 +33,20 @@
         if (!response.ok || result.ok === false) throw new Error(result.error?.message || result.error || '请求未能完成，请保留修改后重试。');
         return result;
     }
+    function validAccepted() { const ids = new Set(active()?.review?.knowledge?.map(item => item.id) || []); return Array.from(state.accepted).filter(id => ids.has(id)); }
+    function owner() { return { epoch: state.epoch, projectId: state.project?.id, sessionId: state.session?.id }; }
+    function owns(token) { return token.epoch === state.epoch && token.projectId === state.project?.id && token.sessionId === state.session?.id; }
+    async function settle(token) {
+        do { if (!owns(token) || !await flush()) return false; } while (owns(token) && state.buffers.dirty);
+        return owns(token);
+    }
+    async function transition(work) {
+        state.transitionDepth = (state.transitionDepth || 0) + 1; render();
+        try { return await work(); } finally { state.transitionDepth--; render(); }
+    }
     function receive(result) {
         if (!result) return;
-        if (result.session) { if (state.session && result.session.id !== state.session.id) return; if (state.session?.job?.action === 'repair' && state.session.job.status === 'running' && result.session.job?.status !== 'running' && result.session.activeCandidateId !== state.session.activeCandidateId) state.range = null; state.session = result.session; }
+        if (result.session) { const previousCandidateId = state.session?.activeCandidateId; if (state.session && result.session.id !== state.session.id) return; if (state.session?.job?.action === 'repair' && state.session.job.status === 'running' && result.session.job?.status !== 'running' && result.session.activeCandidateId !== state.session.activeCandidateId) state.range = null; state.session = result.session; if (previousCandidateId !== state.session.activeCandidateId) state.accepted.clear(); else state.accepted = new Set(validAccepted()); }
         if (result.knowledge) state.knowledge = result.knowledge;
         render();
     }
@@ -52,22 +63,25 @@
             state.buffers.acknowledge(items); receive(result); status(state.buffers.dirty ? '还有修改待保存' : '修改已保存'); return true;
         });
     }
-    function changed(key, value) { state.buffers.set(key, value); status('修改尚未保存'); clearTimeout(state.timer); state.timer = setTimeout(() => flush().catch(error => status('保存失败：' + error.message + '；文字仍保留在此。', true)), 650); }
+    function changed(key, value) { if (!state.session) return; state.buffers.set(key, value); status('修改尚未保存'); clearTimeout(state.timer); state.timer = setTimeout(() => flush().catch(error => status('保存失败：' + error.message + '；文字仍保留在此。', true)), 650); }
     function button(text, action, className) { const node = document.createElement('button'); node.type = 'button'; node.textContent = text; if (className) node.className = className; node.onclick = action; return node; }
     function paragraph(text, className) { const node = document.createElement('p'); node.textContent = text || ''; if (className) node.className = className; return node; }
     function safeAction(action) { return async () => { try { await action(); } catch (error) { status(error.message, true); } }; }
     async function mutate(route, extra = {}) {
-        if (!await flush()) return;
-        if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: state.project.id, write: route === '/adopt' || route === '/undo' });
+        const token = owner();
+        if (!await settle(token) || !owns(token)) return;
+        if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: token.projectId, write: route === '/adopt' || route === '/undo' });
+        if (!await settle(token) || !owns(token)) return;
         return enqueue(async epoch => {
-            if (!state.session) return;
+            if (!state.session || !owns(token)) return;
             state.busy = true; render();
             try {
-                const result = await api(route, { projectId: state.project.id, sessionId: state.session.id, expectedRevision: state.session.revision, ...extra }, epoch);
+                const result = await api(route, { projectId: state.project.id, sessionId: state.session.id, expectedRevision: state.session.revision, ...(typeof extra === 'function' ? extra() : extra) }, epoch);
                 if (!result) return;
                 receive(result);
                 if (result.project) { state.project = result.project; if (host.applyStoryWorkspaceProject) await host.applyStoryWorkspaceProject(result.project, state.session.sceneId); host.dispatchEvent(new CustomEvent('story-project-updated', { detail: { project: result.project, sceneId: state.session.sceneId } })); }
-                showJobStatus('已完成');
+                if (route === '/start') showJobStatus('已完成');
+                else status(({ '/adopt': '这一稿已采用，已写入本幕原稿。', '/undo': '本幕采用已撤销。', '/refresh': '已重新读取原稿与上下文。', '/revise': '原稿已复制为独立候选，可继续修订。' })[route] || '已完成');
                 if (running()) poll(epoch, state.session.id);
             } finally { if (epoch === state.epoch) { state.busy = false; render(); } }
         });
@@ -83,12 +97,15 @@
             else showJobStatus('创作结果已保存，等待你审阅。');
         } catch (error) { status('读取进度失败：' + error.message + '；点击保存后可重新打开本幕。', true); }
     }
-    async function openScene(sceneId) {
-        if (!await flush()) return;
-        if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: state.project.id, write: false });
+    function openScene(sceneId) { return transition(() => openSceneUnlocked(sceneId)); }
+    async function openSceneUnlocked(sceneId) {
+        const token = owner();
+        if (!await settle(token) || !owns(token)) return false;
+        if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: token.projectId, write: false });
+        if (!await settle(token) || !owns(token)) return false;
         const epoch = ++state.epoch;
         state.loading = true; state.session = null; state.range = null; state.accepted.clear(); state.buffers = createBuffers(); render();
-        try { const result = await api('/create', { projectId: state.project.id, sceneId }, epoch); if (!result) return; state.sceneId = sceneId; receive(result); if (running()) poll(epoch, state.session.id); showJobStatus('本幕已打开'); }
+        try { const result = await api('/create', { projectId: state.project.id, sceneId }, epoch); if (!result) return; state.sceneId = sceneId; receive(result); if (running()) poll(epoch, state.session.id); showJobStatus('本幕已打开'); return true; }
         finally { if (epoch === state.epoch) { state.loading = false; render(); } }
     }
     function locate(item) {
@@ -105,7 +122,7 @@
     function renderRange() { q('repair').hidden = !state.range; q('range').textContent = state.range?.quote || ''; }
     function render() {
         if (!q('root')) return;
-        const session = state.session, candidate = active(), locked = state.busy || running() || state.loading;
+        const session = state.session, candidate = active(), locked = state.busy || running() || state.loading || !!state.transitionDepth;
         q('root').setAttribute('aria-busy', String(locked));
         q('root').dataset.hasCandidate = String(!!candidate);
         const adoption = session?.adoptions?.slice().reverse().find(a => !a.undoneAt && a.status === 'applied');
@@ -118,8 +135,9 @@
         q('title').textContent = session?.title || (state.loading ? '正在打开这一幕…' : '等待选择场景');
         q('count').textContent = String(scenes().length);
         const rail = q('scenes'); const railKey = JSON.stringify([scenes().map(scene => [scene.id, scene.title]), session?.sceneId, state.summaries.map(summary => [summary.sceneId, summary.status])]); if (state.railKey !== railKey) { state.railKey = railKey; const focusedSceneId = document.activeElement?.dataset.storySceneId; rail.replaceChildren(); scenes().forEach((scene, index) => { const b = button(`${String(index + 1).padStart(2, '0')}  ${scene.title || '未命名场景'}`, safeAction(() => openScene(scene.id))); b.dataset.storySceneId = scene.id; b.setAttribute('aria-current', String(scene.id === session?.sceneId)); const summary = state.summaries.find(s => s.sceneId === scene.id); if (summary) b.appendChild(paragraph(summary.status === 'adopted' ? '已采用 · 可继续修订' : '继续上次创作', 'story-small')); rail.appendChild(b); }); if (focusedSceneId) Array.from(rail.children).find(node => node.dataset.storySceneId === focusedSceneId)?.focus(); }
-        all('field').forEach(input => { const name = input.dataset.storyField, buffer = state.buffers.get('brief.' + name); const value = buffer ? buffer.value : session?.brief?.[name] ?? ''; if (document.activeElement !== input && input.value !== String(value)) input.value = value; input.disabled = !session; });
-        const mode = state.buffers.get('brief.entryMode')?.value || session?.brief?.entryMode || 'intent'; all('mode').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.storyMode === mode))); q('seed-label').hidden = mode === 'intent';
+        all('field').forEach(input => { const name = input.dataset.storyField, buffer = state.buffers.get('brief.' + name); const value = buffer ? buffer.value : session?.brief?.[name] ?? ''; if (document.activeElement !== input && input.value !== String(value)) input.value = value; input.disabled = !session || !!state.transitionDepth; });
+        Array.from(rail.children).forEach(node => { node.disabled = !!state.transitionDepth; });
+        const mode = state.buffers.get('brief.entryMode')?.value || session?.brief?.entryMode || 'intent'; all('mode').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.storyMode === mode)); b.disabled = !!state.transitionDepth || !session; }); q('seed-label').hidden = mode === 'intent';
         const directions = q('directions'); directions.replaceChildren(); (session?.decisions || []).forEach(decision => { const card = document.createElement('article'); card.className = 'story-direction'; const choose = button(decision.title, safeAction(async () => { changed('selectedDecisionId', decision.id); await flush(); })); choose.setAttribute('aria-pressed', String(session.selectedDecisionId === decision.id)); choose.disabled = locked; card.append(choose, paragraph(decision.action), paragraph('代价 · ' + (decision.cost || '尚未说明')), paragraph('后果 · ' + (decision.consequence || '尚未说明'))); directions.appendChild(card); });
         all('tab').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.storyTab === state.tab)));
         const editor = q('prose'), text = state.buffers.get('candidateText')?.value ?? candidate?.text ?? '';
@@ -153,30 +171,43 @@
             await mutate('/start', extra);
         }));
         q('save').onclick = safeAction(flush); q('clear-range').onclick = () => { state.range = null; renderRange(); };
-        q('adopt').onclick = safeAction(() => mutate('/adopt', { candidateId: active()?.id, acceptedKnowledgeIds: Array.from(state.accepted) }));
+        q('adopt').onclick = safeAction(() => mutate('/adopt', () => ({ candidateId: active()?.id, acceptedKnowledgeIds: validAccepted() })));
         q('undo').onclick = safeAction(() => mutate('/undo', { adoptionId: state.session.adoptions.slice().reverse().find(a => !a.undoneAt && a.status === 'applied')?.id }));
         q('refresh').onclick = safeAction(() => mutate('/refresh'));
         q('revise').onclick = safeAction(async () => { const epoch = state.epoch; await mutate('/revise'); if (epoch !== state.epoch) return; state.range = null; state.accepted.clear(); state.tab = 'candidate'; render(); status('原稿已复制为独立候选，可直接编辑；采用前不会改动原稿。'); });
         q('cancel').onclick = safeAction(async () => { const epoch = state.epoch; receive(await api('/cancel', { projectId: state.project.id, sessionId: state.session.id }, epoch)); status('已请求停止；已有候选稿会保留。'); });
-        q('next').onclick = safeAction(async () => { if (!await flush()) return; if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: state.project.id, write: true }); const epoch = state.epoch; const result = await api('/new-scene', { projectId: state.project.id, afterSceneId: state.session.sceneId }, epoch); if (!result) return; state.session = null; state.buffers = createBuffers(); state.accepted.clear(); receive(result); state.project = result.project || state.project; if (host.applyStoryWorkspaceProject) await host.applyStoryWorkspaceProject(state.project, state.session.sceneId); host.dispatchEvent(new CustomEvent('story-project-updated', { detail: { project: state.project, sceneId: state.session.sceneId } })); render(); });
+        q('next').onclick = safeAction(() => transition(async () => {
+            const token = owner();
+            if (!await settle(token) || !owns(token)) return;
+            if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: token.projectId, write: true });
+            if (!await settle(token) || !owns(token)) return;
+            const result = await api('/new-scene', { projectId: token.projectId, afterSceneId: state.session.sceneId }, token.epoch);
+            if (!result || !await settle(token) || !owns(token)) return;
+            state.session = null; state.buffers = createBuffers(); state.accepted.clear(); state.range = null; receive(result); state.project = result.project || state.project;
+            if (host.applyStoryWorkspaceProject) await host.applyStoryWorkspaceProject(state.project, state.session.sceneId);
+            host.dispatchEvent(new CustomEvent('story-project-updated', { detail: { project: state.project, sceneId: state.session.sceneId } })); render(); status('下一幕已创建，可以写下新的意图。');
+        }));
         q('theme').onclick = () => { const night = q('root').dataset.palette !== 'night'; q('root').dataset.palette = night ? 'night' : 'day'; q('theme').textContent = night ? '日读' : '夜读'; q('theme').setAttribute('aria-pressed', String(night)); try { host.localStorage?.setItem('draftharbor.story.palette', night ? 'night' : 'day'); } catch { /* Keep the current palette when storage is unavailable. */ } };
         q('advanced').onclick = () => { q('advanced-panel').open = true; q('advanced-panel').scrollIntoView({ block: 'start' }); };
         host.addEventListener('beforeunload', event => { if (state.buffers.dirty) { event.preventDefault(); event.returnValue = ''; } }); render();
     }
     let contextPromise = null, contextKey = '';
-    async function loadContext({ project, sceneId, forceScene } = {}) {
+    function loadContext(options) { return transition(() => loadContextUnlocked(options)); }
+    async function loadContextUnlocked({ project, sceneId, forceScene } = {}) {
         if (project?.id === state.project?.id && state.session && (!forceScene || !sceneId || sceneId === state.session.sceneId)) {
             state.project = project;
             const epoch = state.epoch, id = state.session.id;
             const result = await api('/session?projectId=' + encodeURIComponent(project.id) + '&sessionId=' + encodeURIComponent(id), null, epoch);
-            if (result && state.session?.id === id && result.session.revision >= state.session.revision) receive(result);
+            if (!result || state.session?.id !== id) return false;
+            if (result.session.revision >= state.session.revision) receive(result);
             render(); return true;
         }
-        if (!await flush()) return false;
+        const token = owner();
+        if (!await settle(token) || !owns(token)) return false;
         ++state.epoch; state.project = project || null; state.session = null; state.range = null; state.summaries = []; state.knowledge = []; state.accepted.clear(); state.buffers = createBuffers(); render();
         if (!project) return true;
         const epoch = state.epoch; const listing = await api('?projectId=' + encodeURIComponent(project.id), null, epoch); if (!listing) return false; state.summaries = listing.sessions || []; state.knowledge = listing.knowledge || [];
-        const target = sceneId || state.summaries[0]?.sceneId || scenes()[0]?.id; if (target) await openScene(target); else status('请先在写作台创建章节与场景。'); render(); return true;
+        const target = sceneId || state.summaries[0]?.sceneId || scenes()[0]?.id; if (target) { if (await openScene(target) !== true) return false; } else status('请先在写作台创建章节与场景。'); render(); return true;
     }
     function setContext(options = {}) {
         const key = (options.project?.id || '') + ':' + (options.forceScene ? options.sceneId || '' : 'resume');

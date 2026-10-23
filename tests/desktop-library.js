@@ -591,6 +591,7 @@ async function submitNativeName(page, value) {
         await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('已保存'));
 
         await page.click('[data-view-target="workflow"]');
+        await page.locator('[data-story-advanced-panel] > summary').click();
         await page.waitForSelector('[data-workflow-start]:not([disabled])');
         await page.fill('[data-workflow-brief]', 'A storm-road novel about Ada following a dangerous map.');
         await page.evaluate(() => {
