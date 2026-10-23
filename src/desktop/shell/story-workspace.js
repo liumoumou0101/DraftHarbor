@@ -20,6 +20,12 @@
     const running = () => state.session?.job?.status === 'running';
     const scenes = () => state.project?.scenes || (state.project?.chapters || []).flatMap(ch => (ch.scenes || []).map(scene => ({ ...scene, chapterTitle: ch.title })));
     function status(text, error = false) { if (q('status')) { q('status').textContent = text; q('status').dataset.error = String(error); } }
+    function showJobStatus(fallback) {
+        const job = state.session?.job, issue = job?.status === 'failed' || job?.status === 'interrupted';
+        const message = typeof job?.error === 'string' ? job.error : typeof job?.error?.message === 'string' ? job.error.message : '';
+        if (job?.status === 'running') { status(({ prepare: '正在探索方向…', draft: '正在试写正文…', repair: '正在修改选中的文字…', review: '正在核对本稿的引文与建议…', extract: '正在整理有据可查的信息…' })[job.action] || '正在处理…'); return; }
+        status(issue ? (job.status === 'interrupted' ? '上次生成被中断：' : '生成未完成：') + (message || '请检查模型配置后重新操作。') + '；已有文字已保留，可手动重试。' : job?.status === 'cancelled' ? '生成已停止；此前的文字已保留。' : fallback, issue);
+    }
     async function api(route, data, epoch = state.epoch) {
         const response = await fetch('/api/story-sessions' + route, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : undefined);
         const result = await response.json();
@@ -29,7 +35,7 @@
     }
     function receive(result) {
         if (!result) return;
-        if (result.session) { if (state.session && result.session.id !== state.session.id) return; state.session = result.session; }
+        if (result.session) { if (state.session && result.session.id !== state.session.id) return; if (state.session?.job?.action === 'repair' && state.session.job.status === 'running' && result.session.job?.status !== 'running' && result.session.activeCandidateId !== state.session.activeCandidateId) state.range = null; state.session = result.session; }
         if (result.knowledge) state.knowledge = result.knowledge;
         render();
     }
@@ -61,7 +67,7 @@
                 if (!result) return;
                 receive(result);
                 if (result.project) { state.project = result.project; if (host.applyStoryWorkspaceProject) await host.applyStoryWorkspaceProject(result.project, state.session.sceneId); host.dispatchEvent(new CustomEvent('story-project-updated', { detail: { project: result.project, sceneId: state.session.sceneId } })); }
-                status(running() ? '正在创作，你可以随时停止。' : '已完成');
+                showJobStatus('已完成');
                 if (running()) poll(epoch, state.session.id);
             } finally { if (epoch === state.epoch) { state.busy = false; render(); } }
         });
@@ -73,8 +79,8 @@
             if (!result || state.session?.id !== id) return;
             // Serialize polling with saves so a late poll cannot roll revision backwards.
             if (result.session.revision >= state.session.revision) receive(result);
-            if (running()) setTimeout(() => poll(epoch, id), 1000);
-            else status(state.session.job?.error || (state.session.job?.status === 'cancelled' ? '生成已停止；此前的文字已保留。' : '创作结果已保存，等待你审阅。'), state.session.job?.status === 'failed');
+            if (running()) { showJobStatus(); setTimeout(() => poll(epoch, id), 1000); }
+            else showJobStatus('创作结果已保存，等待你审阅。');
         } catch (error) { status('读取进度失败：' + error.message + '；点击保存后可重新打开本幕。', true); }
     }
     async function openScene(sceneId) {
@@ -82,7 +88,7 @@
         if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: state.project.id, write: false });
         const epoch = ++state.epoch;
         state.loading = true; state.session = null; state.range = null; state.accepted.clear(); state.buffers = createBuffers(); render();
-        try { const result = await api('/create', { projectId: state.project.id, sceneId }, epoch); if (!result) return; state.sceneId = sceneId; receive(result); if (running()) poll(epoch, state.session.id); status('本幕已打开'); }
+        try { const result = await api('/create', { projectId: state.project.id, sceneId }, epoch); if (!result) return; state.sceneId = sceneId; receive(result); if (running()) poll(epoch, state.session.id); showJobStatus('本幕已打开'); }
         finally { if (epoch === state.epoch) { state.loading = false; render(); } }
     }
     function locate(item) {
@@ -109,7 +115,7 @@
         state.briefSession = session?.id; state.hadCandidate = !!candidate; q('project').textContent = state.project?.name || state.project?.title || '打开一个项目，从眼前这一幕开始。';
         q('title').textContent = session?.title || (state.loading ? '正在打开这一幕…' : '等待选择场景');
         q('count').textContent = String(scenes().length);
-        const rail = q('scenes'); rail.replaceChildren(); scenes().forEach((scene, index) => { const b = button(`${String(index + 1).padStart(2, '0')}  ${scene.title || '未命名场景'}`, safeAction(() => openScene(scene.id))); b.setAttribute('aria-current', String(scene.id === session?.sceneId)); const summary = state.summaries.find(s => s.sceneId === scene.id); if (summary) b.appendChild(paragraph(summary.status === 'adopted' ? '已采用 · 可继续修订' : '继续上次创作', 'story-small')); rail.appendChild(b); });
+        const rail = q('scenes'); const railKey = JSON.stringify([scenes().map(scene => [scene.id, scene.title]), session?.sceneId, state.summaries.map(summary => [summary.sceneId, summary.status])]); if (state.railKey !== railKey) { state.railKey = railKey; const focusedSceneId = document.activeElement?.dataset.storySceneId; rail.replaceChildren(); scenes().forEach((scene, index) => { const b = button(`${String(index + 1).padStart(2, '0')}  ${scene.title || '未命名场景'}`, safeAction(() => openScene(scene.id))); b.dataset.storySceneId = scene.id; b.setAttribute('aria-current', String(scene.id === session?.sceneId)); const summary = state.summaries.find(s => s.sceneId === scene.id); if (summary) b.appendChild(paragraph(summary.status === 'adopted' ? '已采用 · 可继续修订' : '继续上次创作', 'story-small')); rail.appendChild(b); }); if (focusedSceneId) Array.from(rail.children).find(node => node.dataset.storySceneId === focusedSceneId)?.focus(); }
         all('field').forEach(input => { const name = input.dataset.storyField, buffer = state.buffers.get('brief.' + name); const value = buffer ? buffer.value : session?.brief?.[name] ?? ''; if (document.activeElement !== input && input.value !== String(value)) input.value = value; input.disabled = !session; });
         const mode = state.buffers.get('brief.entryMode')?.value || session?.brief?.entryMode || 'intent'; all('mode').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.storyMode === mode))); q('seed-label').hidden = mode === 'intent';
         const directions = q('directions'); directions.replaceChildren(); (session?.decisions || []).forEach(decision => { const card = document.createElement('article'); card.className = 'story-direction'; const choose = button(decision.title, safeAction(async () => { changed('selectedDecisionId', decision.id); await flush(); })); choose.setAttribute('aria-pressed', String(session.selectedDecisionId === decision.id)); choose.disabled = locked; card.append(choose, paragraph(decision.action), paragraph('代价 · ' + (decision.cost || '尚未说明')), paragraph('后果 · ' + (decision.consequence || '尚未说明'))); directions.appendChild(card); });
@@ -126,7 +132,7 @@
         q('memory').replaceChildren(...state.knowledge.map(item => paragraph((item.stale || item.status === 'stale' ? '证据已过期 · ' : '') + item.text)));
         const invalid = candidate?.stale || candidate?.protectionIssues?.length; q('adopt').disabled = !candidate || locked || !!invalid || state.buffers.dirty; q('adopt-note').textContent = invalid ? '此稿存在过期上下文或原句保护问题，请检查后重新生成。' : '仅替换本幕原稿；只有勾选的信息随稿进入项目记忆。';
         const adoption = session?.adoptions?.slice().reverse().find(a => !a.undoneAt); q('undo').hidden = !adoption; q('undo').disabled = locked;
-        all('action').forEach(b => b.disabled = !session || locked || ((b.dataset.storyAction === 'review' || b.dataset.storyAction === 'repair') && !candidate)); q('next').disabled = !session || locked; q('refresh').disabled = !session || locked; q('save').disabled = !state.buffers.dirty || state.busy; q('cancel').hidden = !running(); q('partial').hidden = !running() || !session?.job?.partialText; q('partial').textContent = session?.job?.partialText || ''; renderRange();
+        all('action').forEach(b => b.disabled = !session || locked || ((b.dataset.storyAction === 'review' || b.dataset.storyAction === 'repair') && !candidate)); q('next').disabled = !session || locked; q('refresh').disabled = !session || locked; q('save').disabled = !state.buffers.dirty || state.busy; q('cancel').hidden = !running(); q('partial').hidden = !running() || !['draft', 'repair'].includes(session?.job?.action) || !session?.job?.partialText; q('partial').textContent = session?.job?.partialText || ''; renderRange();
     }
     function bind() {
         if (state.bound || !q('root')) return; state.bound = true;
@@ -138,7 +144,7 @@
         all('tab').forEach(b => b.onclick = () => { state.tab = b.dataset.storyTab; render(); });
         q('prose').addEventListener('input', () => { state.range = null; changed('candidateText', q('prose').value); renderRange(); });
         q('prose').addEventListener('mouseup', captureRange); q('prose').addEventListener('keyup', captureRange);
-        q('history').onchange = safeAction(async () => { await flush(); state.range = null; state.accepted.clear(); changed('activeCandidateId', q('history').value); await flush(); });
+        q('history').onchange = safeAction(async () => { const selectedId = q('history').value; if (!await flush()) return; state.range = null; state.accepted.clear(); changed('activeCandidateId', selectedId); await flush(); });
         all('action').forEach(b => b.onclick = safeAction(async () => {
             const action = b.dataset.storyAction; const extra = { action };
             if (action === 'repair') { const range = state.range; if (!range || q('prose').value !== range.text || active()?.id !== range.candidateId) throw new Error('选区对应的文字已改变，请重新选择。'); extra.range = { start: range.start, end: range.end }; extra.instruction = q('instruction').value; }

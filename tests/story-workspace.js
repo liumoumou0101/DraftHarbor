@@ -54,6 +54,42 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     await race.host.StoryWorkspace.setContext({ project: project('B') }); releaseA(); await openA;
     assert.strictEqual(race.host.StoryWorkspace.getSession().projectId, 'B', 'late project response cannot replace active project');
     assert.strictEqual(race.el('title').textContent, 'B');
+    for (const dirtyKind of ['brief', 'candidate']) {
+        const history = harness(); let saved = session('history'); saved.candidates.unshift({ ...saved.candidates[0], id: 'older', text: '历史正文' });
+        history.respond(request => {
+            if (request.url.endsWith('/create')) return { ok: true, session: saved };
+            if (request.url.endsWith('/update')) {
+                saved = { ...saved, revision: saved.revision + 1 };
+                if (request.body.brief) saved.brief = request.body.brief;
+                if (request.body.candidateText !== undefined) { saved.candidates = [...saved.candidates, { ...saved.candidates[0], id: 'manual', text: request.body.candidateText }]; saved.activeCandidateId = 'manual'; }
+                if (request.body.activeCandidateId) saved.activeCandidateId = request.body.activeCandidateId;
+                return { ok: true, session: saved };
+            }
+            return { ok: true, sessions: [] };
+        });
+        await history.host.StoryWorkspace.setContext({ project: project('history') });
+        if (dirtyKind === 'brief') { history.fields[0].value = '未保存要求'; history.fields[0].listeners.input(); }
+        else { history.el('prose').value = '未保存候选编辑'; history.el('prose').listeners.input(); }
+        history.el('history').value = 'older'; await history.el('history').onchange();
+        assert.strictEqual(saved.activeCandidateId, 'older', dirtyKind + ' save cannot replace author history choice');
+        if (dirtyKind === 'candidate') assert(saved.candidates.some(c => c.id === 'manual' && c.text === '未保存候选编辑'), 'candidate edits survive history switch as revision');
+        const focusedRailButton = history.el('scenes').children[0]; history.document.activeElement = focusedRailButton; history.host.renderStoryWorkspace(); assert.strictEqual(history.el('scenes').children[0], focusedRailButton, 'unchanged poll render preserves rail button identity and focus');
+    }
+    for (const jobState of ['failed', 'interrupted']) {
+        const jobs = harness(); let persisted = session('jobs'); persisted.job = { action: 'review', status: 'running', partialText: '{"findings":[' };
+        jobs.respond(request => request.url.endsWith('/create') ? { ok: true, session: persisted } : request.url.includes('/session?') ? { ok: true, session: { ...persisted, revision: 2, job: { action: 'review', status: jobState, error: { message: '模型连接中断' } } } } : { ok: true, sessions: [] });
+        await jobs.host.StoryWorkspace.setContext({ project: project('jobs') }); await tick();
+        assert(jobs.el('status').textContent.includes('模型连接中断')); assert(!jobs.el('status').textContent.includes('[object Object]')); assert(jobs.el('status').textContent.includes('手动重试'));
+    }
+    for (const action of ['draft', 'repair', 'review', 'prepare', 'extract']) {
+        const stream = harness(), streamed = session('stream'); streamed.job = { action, status: 'running', partialText: 'stream content' };
+        stream.respond(request => request.url.endsWith('/create') || request.url.includes('/session?') ? { ok: true, session: streamed } : { ok: true, sessions: [] });
+        await stream.host.StoryWorkspace.setContext({ project: project('stream') }); await tick();
+        assert.strictEqual(stream.el('partial').hidden, !['draft', 'repair'].includes(action), action + ' stream visibility respects prose vs structured output');
+    }
+    const repair = harness(); let releaseRepair; const beforeRepair = session('repair'); beforeRepair.job = { action: 'repair', status: 'running' };
+    repair.respond(request => request.url.endsWith('/create') ? { ok: true, session: beforeRepair } : request.url.includes('/session?') ? new Promise(resolve => { releaseRepair = () => resolve({ ok: true, session: { ...beforeRepair, revision: 2, activeCandidateId: 'repaired', candidates: [...beforeRepair.candidates, { ...beforeRepair.candidates[0], id: 'repaired', text: '修改后的正文' }], job: { action: 'repair', status: 'completed' } } }); }) : { ok: true, sessions: [] });
+    await repair.host.StoryWorkspace.setContext({ project: project('repair') }); await tick(); repair.el('prose').selectionStart = 0; repair.el('prose').selectionEnd = 2; repair.el('prose').listeners.mouseup(); assert.strictEqual(repair.el('repair').hidden, false); releaseRepair(); await tick(); assert.strictEqual(repair.el('repair').hidden, true, 'successful repair clears range belonging to old candidate');
     const storage = new Map(); const theme = harness(storage); theme.el('theme').onclick(); assert.strictEqual(theme.el('root').dataset.palette, 'night'); const nightReload = harness(storage); assert.strictEqual(nightReload.el('root').dataset.palette, 'night', 'night preference survives reload'); nightReload.el('theme').onclick(); const dayReload = harness(storage); assert.strictEqual(dayReload.el('root').dataset.palette, 'day', 'day preference survives reload'); assert.strictEqual(dayReload.el('theme').textContent, '夜读');
     console.log('story workspace: input acknowledgement, sequential revisions, failed-save retention and project fencing passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
