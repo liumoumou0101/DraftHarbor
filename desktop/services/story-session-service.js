@@ -388,7 +388,17 @@ function createStorySessionService({
       if (s.job?.status === "running") throw conflict("已有生成正在进行");
       if (o.action === "repair") {
         if (!candidate(s)) throw new Error("请先选择候选");
-        d.replaceRange(candidate(s).text, o.range, "");
+        stale(s, project);
+        const parent = candidate(s);
+        if (
+          parent.stale ||
+          (parent.memoryDigest &&
+            parent.memoryDigest !== memoryDigest(await memory(p, project)))
+        )
+          throw conflict(
+            "候选依据已变化，过期候选不能局部修改；请重新生成候选",
+          );
+        d.replaceRange(parent.text, o.range, "");
       }
       const knowledge = await memory(p, project);
       const assembled = promptFor(o.action, s, knowledge, o);

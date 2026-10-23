@@ -177,6 +177,15 @@ const {
         }),
       /changed|stale|变化|过期/,
     );
+    await assert.rejects(
+      () =>
+        service.startJob({
+          ...args(),
+          action: "repair",
+          range: { start: 0, end: 1 },
+        }),
+      /过期|变化/,
+    );
     // A scene write while the provider is held also invalidates the result.
     held = new Promise((r) => {
       release = r;
@@ -200,6 +209,15 @@ const {
       /变化|过期/,
     );
     session = (await service.refreshSource(args())).session;
+    await assert.rejects(
+      () =>
+        service.startJob({
+          ...args(),
+          action: "repair",
+          range: { start: 0, end: 1 },
+        }),
+      /过期|变化/,
+    );
     const count = session.candidates.length;
     reply = "not JSON";
     await start("review");
@@ -229,6 +247,13 @@ const {
         brief: { protectedText: "必须保留" },
         candidateText: "前必须保留后",
       })
+    ).session;
+    // Refreshing or manually editing an obsolete candidate cannot bless its
+    // inherited source. Generate a fresh parent before testing valid repair.
+    reply = "前必须保留后";
+    await start("draft");
+    session = (
+      await service.updateSession({ ...args(), candidateText: "前必须保留后" })
     ).session;
     reply = "替换";
     session = (

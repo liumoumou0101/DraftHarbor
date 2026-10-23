@@ -73,3 +73,38 @@ assert.throws(() =>
   ),
 );
 console.log("story-session domain passed");
+
+for (const text of [
+  "他说：“门开着。”",
+  "也许，门开着。",
+  "他说：“我到了。门开着。屋里有人。”",
+  "Perhaps the door is open.",
+]) {
+  const quote = text.includes("门开着") ? "门开着" : "the door is open";
+  const start = text.indexOf(quote);
+  const proposal = {
+    kind: "world",
+    certainty: "explicit",
+    text: quote,
+    quote,
+    start,
+    end: start + quote.length,
+  };
+  assert.throws(() => d.validateKnowledge(proposal, text, source), /客观/);
+  assert.strictEqual(
+    d.validateKnowledge(
+      { ...proposal, kind: "belief", character: "他", certainty: "claim" },
+      text,
+      source,
+    ).kind,
+    "belief",
+  );
+  assert.strictEqual(
+    d.validateKnowledge(
+      { ...proposal, kind: "reader", certainty: "undecided" },
+      text,
+      source,
+    ).kind,
+    "reader",
+  );
+}

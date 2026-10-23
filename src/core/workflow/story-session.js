@@ -63,6 +63,30 @@ function evidence(item, text) {
     throw new Error("证据引文与正文位置不符");
   return { quote: item.quote, start: item.start, end: item.end };
 }
+// A model can omit an attribution wrapper from its exact quote. Inspect the
+// enclosing sentence and quotation state instead of trusting that substring.
+function attributedEvidence(text, start, end) {
+  const before = text.slice(0, start);
+  const opening = { "“": "”", "「": "」", "『": "』", "‘": "’" };
+  const closing = new Set(Object.values(opening));
+  const stack = [];
+  let asciiQuote = false;
+  for (const char of before) {
+    if (opening[char]) stack.push(opening[char]);
+    else if (closing.has(char) && stack.at(-1) === char) stack.pop();
+    else if (char === '"') asciiQuote = !asciiQuote;
+  }
+  if (stack.length || asciiQuote) return true;
+  const boundaries = /[。！？.!?\r\n]/;
+  let left = start,
+    right = end;
+  while (left > 0 && !boundaries.test(text[left - 1])) left--;
+  while (right < text.length && !boundaries.test(text[right])) right++;
+  const sentence = text.slice(left, right);
+  return /声称|据说|认为|相信|猜测|也许|可能|或许|似乎|听说|传闻|推测|觉得|未必|不确定|他说|她说|说[：:]|说道|表示|宣称|断言|确信|担心|[“”「」『』‘’"]|\b(said|says?|claims?|believes?|perhaps|maybe|might|seems?|reportedly)\b/i.test(
+    sentence,
+  );
+}
 function validateKnowledge(item, text, source) {
   const proof = evidence(item, text);
   if (
@@ -73,9 +97,7 @@ function validateKnowledge(item, text, source) {
   if (
     item.kind === "world" &&
     (item.certainty !== "explicit" ||
-      /声称|据说|认为|相信|猜测|也许|可能|他说|她说|[“”「」『』]|\b(said|claims?|believes?|perhaps|might)\b/i.test(
-        item.quote,
-      ))
+      attributedEvidence(text, proof.start, proof.end))
   )
     throw new Error("角色主张或不确定信息不可成为客观世界事实");
   if (item.kind === "belief" && !String(item.character || "").trim())
