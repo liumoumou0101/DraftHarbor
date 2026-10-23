@@ -64,6 +64,10 @@ function snapshot() {
     const scenePrompt = await page.evaluate(() => window.__draftHarborLastSummaryPrompt);
     assert.ok(scenePrompt.some((message) => message.content.includes('发生了什么') && message.content.includes('谁的目标变了')), 'scene summary should use the default scene summary template');
     await page.waitForFunction(() => document.querySelector('[data-native-summary-dialog]').open);
+    await page.click('[data-native-summary-dialog-edit]');
+    assert.strictEqual(await page.locator('[data-native-panel="metadata"]').isVisible(), true, 'editing a newly generated summary reveals metadata even when it was already the native panel');
+    assert.strictEqual(await page.locator('[data-native-scene-summary]').evaluate(el => document.activeElement === el), true, 'summary edit focuses the visible field');
+    await page.evaluate(() => openNativeSummaryDialog('scene'));
     await page.click('[data-native-summary-dialog-save]');
     await page.waitForFunction(() => {
       const meta = document.querySelector('[data-native-summary-dialog-meta]');

@@ -38,7 +38,7 @@ function fixture(base = '原文', mode = 'append') {
         document: { querySelector: () => null }, desktopGenerationAvailable: () => true,
         streamDesktopGeneration: async (_prompt, receive) => receive('生成结果', { type: 'content' })
     });
-    for (const name of ['writer-generation-view.js', 'writer-generation.js']) {
+    for (const name of ['writer-generation-view.js', 'writer-generation.js', 'writer-generation-acceptance.js']) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', name), 'utf8'), c);
     }
     c.nativeWriterThinkingActive = () => false;
@@ -88,7 +88,10 @@ const cases = [
         assert.strictEqual((await f.c.startNativeGeneration()).ok, true);
         assert.strictEqual(f.editor.readOnly, false);
         assert.strictEqual(f.elements.editorLockHint.hidden, true);
-        assert.strictEqual(f.editor.value, '原文\n\n生成结果');
+        assert.strictEqual(f.editor.value, '原文');
+        assert.strictEqual(f.snapshot.sceneContents.s1, '原文');
+        assert.strictEqual(f.elements.generationResult.hidden, false);
+        assert.strictEqual(f.elements.generationResult.textContent, '生成结果');
     }],
     ['external edits survive later tokens and remain recoverable as a separate result', async () => {
         const f = fixture();
@@ -99,7 +102,7 @@ const cases = [
             receive('第二段', { type: 'content' });
         };
         const result = await f.c.startNativeGeneration();
-        assert.strictEqual(f.editor.value, '原文\n\n第一段人工新增句');
+        assert.strictEqual(f.editor.value, '原文人工新增句');
         assert.strictEqual(f.snapshot.sceneContents.s1, f.editor.value);
         assert.strictEqual(f.generation.text, '第一段第二段');
         assert.strictEqual(f.snapshot.promptHistory[0].resultText, '第一段第二段');
@@ -126,7 +129,7 @@ const cases = [
         await f.c.startNativeGeneration();
         f.editor.value += '人工修改';
         f.c.discardNativeGeneration();
-        assert.strictEqual(f.editor.value, '生成结果人工修改');
+        assert.strictEqual(f.editor.value, '人工修改');
         assert.strictEqual(f.snapshot.promptHistory[0].resultText, '生成结果');
         assert.strictEqual(f.generation.text, '');
         assert.strictEqual((await f.c.startNativeGeneration()).ok, true, 'closing releases the pending result for future writing');
@@ -173,7 +176,7 @@ const cases = [
             f.snapshot.sceneContents.s1 = f.editor.value;
         };
         assert.strictEqual((await f.c.startNativeGeneration()).reason, 'editor-changed');
-        assert.strictEqual(f.editor.value, '原文\n\n生成结果最后一刻编辑');
+        assert.strictEqual(f.editor.value, '原文最后一刻编辑');
         assert.strictEqual(f.snapshot.sceneContents.s1, f.editor.value);
     }],
     ['history insertion and acceptance cannot interrupt an active stream', async () => {
@@ -182,12 +185,12 @@ const cases = [
             receive('第一段', { type: 'content' });
             f.c.insertNativeHistoryRecord({ resultText: '历史结果' });
             f.c.acceptNativeGeneration();
-            assert.strictEqual(f.editor.value, '原文\n\n第一段');
+            assert.strictEqual(f.editor.value, '原文');
             assert.strictEqual(f.generation.text, '第一段');
             receive('第二段', { type: 'content' });
         };
         await f.c.startNativeGeneration();
-        assert.strictEqual(f.editor.value, '原文\n\n第一段第二段');
+        assert.strictEqual(f.editor.value, '原文');
     }],
     ['abort and provider failure release the prose lock while retaining partial output', async () => {
         for (const name of ['AbortError', 'Error']) {
@@ -205,7 +208,7 @@ const cases = [
             assert.strictEqual(f.generation.text, '部分结果');
         }
     }],
-    ['cancelled and failed partial prose is dirty and reaches the next autosave with its history', async () => {
+    ['cancelled and failed candidates reach history autosave while the manuscript remains unchanged', async () => {
         for (const errorName of ['AbortError', 'Error']) {
             const f = persistenceFixture();
             f.c.streamDesktopGeneration = async (_prompt, receive) => {
@@ -214,12 +217,12 @@ const cases = [
             };
             await f.c.startNativeGeneration();
             assert.strictEqual(f.state.dirty, true);
-            assert.strictEqual(f.snapshot.sceneContents.s1, '原文\n\n部分正文');
+            assert.strictEqual(f.snapshot.sceneContents.s1, '原文');
             assert.strictEqual(f.snapshot.promptHistory[0].resultText, '部分正文');
             f.editor.value = f.snapshot.sceneContents.s1;
-            assert.strictEqual(f.editor.value, '原文\n\n部分正文', 'a later snapshot render must retain interrupted prose');
+            assert.strictEqual(f.editor.value, '原文', 'a later snapshot render must not adopt an unaccepted candidate');
             await f.autosave();
-            assert.strictEqual(f.saved[0].sceneContents.s1, '原文\n\n部分正文');
+            assert.strictEqual(f.saved[0].sceneContents.s1, '原文');
             assert.strictEqual(f.saved[0].promptHistory[0].resultText, '部分正文');
             assert.strictEqual(f.state.dirty, false);
         }
@@ -351,6 +354,106 @@ const cases = [
         f.c.insertNativeSpecialChar('！');
         f.c.applyNativeAutoReplace();
         assert.strictEqual(f.editor.value, '原文--');
+    }],
+    ['acceptance alone writes and autosaves the candidate; undo restores that manuscript once', async () => {
+        const f = persistenceFixture();
+        await f.c.startNativeGeneration();
+        await f.autosave();
+        assert.strictEqual(f.saved[0].sceneContents.s1, '原文');
+        f.c.acceptNativeGeneration();
+        assert.strictEqual(f.editor.value, '原文\n\n生成结果');
+        assert.strictEqual(f.c.window.getNativeGenerationAcceptanceUndo().available, true);
+        await f.autosave();
+        assert.strictEqual(f.saved[1].sceneContents.s1, '原文\n\n生成结果');
+        assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, true);
+        assert.strictEqual(f.editor.value, '原文');
+        assert.strictEqual(f.snapshot.sceneContents.s1, '原文');
+        assert.strictEqual(f.c.window.getNativeGenerationAcceptanceUndo().available, false);
+        await f.autosave();
+        assert.strictEqual(f.saved[2].sceneContents.s1, '原文');
+    }],
+    ['undo refuses later textarea, snapshot, scene and project changes', async () => {
+        for (const change of [
+            f => { f.editor.value += '手写'; },
+            f => { f.snapshot.sceneContents.s1 += '外部修改'; },
+            f => { f.snapshot.scenes.push({ id: 's2' }); f.state.activeSceneId = 's2'; },
+            f => { f.state.snapshot = { ...f.snapshot }; },
+            f => { f.snapshot.project.id = 'p2'; }
+        ]) {
+            const f = fixture();
+            await f.c.startNativeGeneration();
+            f.c.acceptNativeGeneration();
+            change(f);
+            const before = f.editor.value;
+            assert.strictEqual(f.c.window.getNativeGenerationAcceptanceUndo().available, false);
+            assert.ok(f.c.window.getNativeGenerationAcceptanceUndo().reason);
+            assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, false);
+            assert.strictEqual(f.editor.value, before);
+        }
+    }],
+    ['selection acceptance exposes the same single-session undo contract', async () => {
+        const f = fixture('原文尾声');
+        await f.c.runNativeSelectionAITask({ action: 'rewrite', scene: f.scene,
+            prompt: { instruction: '重写', messages: [], selection: { start: 0, end: 2, selectedText: '原文' } } });
+        f.c.acceptNativeRewrite();
+        assert.strictEqual(f.editor.value, '生成结果尾声');
+        assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, true);
+        assert.strictEqual(f.editor.value, '原文尾声');
+        assert.strictEqual(f.editor.selectionStart, 0);
+        assert.strictEqual(f.editor.selectionEnd, 2);
+    }],
+    ['a later acceptance replaces the previous undo transaction', async () => {
+        const f = fixture();
+        await f.c.startNativeGeneration();
+        f.c.acceptNativeGeneration();
+        await f.c.startNativeGeneration();
+        f.c.acceptNativeGeneration();
+        assert.strictEqual(f.editor.value, '原文\n\n生成结果\n\n生成结果');
+        assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, true);
+        assert.strictEqual(f.editor.value, '原文\n\n生成结果');
+        assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, false);
+    }],
+    ['selection history autosave never overwrites an external manuscript edit', async () => {
+        for (const outcome of ['success', 'Error']) {
+            const f = persistenceFixture();
+            f.c.streamDesktopGeneration = async (_prompt, receive) => {
+                receive('候选', { type: 'content' });
+                f.snapshot.sceneContents.s1 = '外部编辑后的正文';
+                if (outcome === 'Error') throw new Error('local provider fixture');
+            };
+            await f.c.runNativeSelectionAITask({ action: 'rewrite', scene: f.scene,
+                prompt: { instruction: '重写', messages: [], selection: { start: 0, end: 2, selectedText: '原文' } } });
+            assert.strictEqual(f.snapshot.sceneContents.s1, '外部编辑后的正文');
+            assert.strictEqual(f.editor.value, '外部编辑后的正文');
+            f.c.acceptNativeRewrite();
+            assert.strictEqual(f.editor.value, '外部编辑后的正文');
+            await f.autosave();
+            assert.strictEqual(f.saved[0].sceneContents.s1, '外部编辑后的正文');
+        }
+    }],
+    ['history insertion opens an adoptable candidate without changing prose', async () => {
+        const f = persistenceFixture();
+        Object.assign(f.generation, { errorMessage: '旧失败', interruptReason: 'failed', finishReason: 'length' });
+        f.c.insertNativeHistoryRecord({ resultText: '历史候选', reasoning: '原推理', messages: [] });
+        assert.strictEqual(f.editor.value, '原文');
+        assert.strictEqual(f.snapshot.sceneContents.s1, '原文');
+        assert.strictEqual(f.generation.text, '历史候选');
+        assert.strictEqual(f.generation.interruptReason, '');
+        assert.strictEqual(f.generation.errorMessage, '');
+        assert.strictEqual(f.timers.size, 0);
+        f.c.acceptNativeGeneration();
+        assert.strictEqual(f.snapshot.sceneContents.s1, '原文\n\n历史候选');
+        assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, true);
+        assert.strictEqual(f.editor.value, '原文');
+    }],
+    ['selection candidates remain adoptable when history persistence flushes the original unsaved manuscript', async () => {
+        const f = persistenceFixture();
+        f.snapshot.sceneContents.s1 = '上次保存的正文';
+        await f.c.runNativeSelectionAITask({ action: 'rewrite', scene: f.scene,
+            prompt: { instruction: '重写', messages: [], selection: { start: 0, end: 2, selectedText: '原文' } } });
+        assert.strictEqual(f.snapshot.sceneContents.s1, '原文');
+        f.c.acceptNativeRewrite();
+        assert.strictEqual(f.editor.value, '生成结果');
     }]
 ];
 

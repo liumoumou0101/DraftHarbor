@@ -290,19 +290,19 @@ const cases = [
         assert.strictEqual(f.state.snapshot.sceneContents.other, '另一个场景正文');
         assert.strictEqual(f.editor.value, '另一个场景正文');
     }],
-    ['tabs activate with arrow keys and expose a single selected focus target', () => {
+    ['opening history does not replace the remembered writing action', () => {
         const f = fixture(); f.context.bindNativeEditor();
-        f.tabs[0].fire('keydown', { key: 'ArrowRight' });
-        assert.strictEqual(f.state.assistantPanel, 'rewrite');
-        assert.ok(f.document.activeElement === f.tabs[1], 'Arrow focuses activated tab');
-        assert.strictEqual(f.tabs[1].getAttribute('aria-selected'), 'true');
-        assert.strictEqual(f.tabs[1].tabIndex, 0); assert.strictEqual(f.tabs[0].tabIndex, -1);
-        assert.strictEqual(f.panels[0].hidden, true); assert.strictEqual(f.panels[1].hidden, false);
-        f.tabs[1].fire('keydown', { key: 'End' }); assert.strictEqual(f.state.assistantPanel, 'history');
-        f.tabs[2].fire('keydown', { key: 'ArrowRight' }); assert.strictEqual(f.state.assistantPanel, 'generate');
+        f.state.assistantPanel = 'rewrite';
+        f.context.applyNativeWriterChrome();
+        const original = f.editor.value;
+        f.state.assistantPanel = 'history';
+        f.context.applyNativeWriterChrome();
+        assert.strictEqual(f.state.assistantPanelByGroup.writing, 'rewrite');
+        assert.strictEqual(f.state.assistantPanel, 'history');
+        assert.strictEqual(f.editor.value, original);
     }],
     ['history retry activates the generate panel and updates tab and group state', async () => {
-        const f = fixture(['writer-overlays.js', 'writer-chrome.js', 'writer-generation.js', 'writer-bindings.js']);
+        const f = fixture(['writer-overlays.js', 'writer-chrome.js', 'writer-generation.js', 'writer-generation-acceptance.js', 'writer-bindings.js']);
         f.context.settingsState = { runtimeProvider: {} };
         f.context.startNativeGeneration = async () => { f.context.renderNativeGeneration(); };
         f.context.bindNativeEditor(); f.tabs[2].click();

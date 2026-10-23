@@ -267,6 +267,7 @@
         nativeEditorState.assistantPanel = 'metadata';
         closeNativeSummaryDialog();
         renderNativeEditor();
+        if (typeof window.openNativeWriterDeskTool === 'function') window.openNativeWriterDeskTool('metadata');
         const elements = nativeEditorElements();
         if (elements.summary) elements.summary.focus();
     }

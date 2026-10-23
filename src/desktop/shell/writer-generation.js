@@ -52,8 +52,14 @@
             && elements.editor.value === generation.inlineLastSyncedText) {
             elements.editor.value = nativeEditorState.snapshot.sceneContents[generation.pendingSceneId] || '';
         }
+        const target = generation.selectionTarget;
+        if (target && elements.editor && nativeEditorState.snapshot === target.snapshot
+            && currentNativeScene() && currentNativeScene().id === target.sceneId
+            && !nativeSelectionSnapshotStable(target) && elements.editor.value === target.baseText) {
+            elements.editor.value = nativeEditorState.snapshot.sceneContents[target.sceneId] || '';
+        }
         generation.pendingEditorChanged = true;
-        setNativeSaveStatus('正文已修改，已保留编辑和生成结果。请复制结果，或关闭结果后重新生成。', 'info');
+        setNativeSaveStatus('正文已修改，候选仍可查看。请复制候选，或放弃候选后重新生成。', 'info');
     }
 
     function nativePendingInlineValue(generation) {
@@ -67,7 +73,7 @@
         const generation = nativeEditorState.generation;
         if (!nativePendingInlineTargetCurrent(elements) || generation.pendingEditorChanged || !nativePendingInlineSnapshotStable()) return false;
         return elements.editor.value === (generation.inlineLastSyncedText === undefined
-            ? nativePendingInlineValue(generation) : generation.inlineLastSyncedText);
+            ? generation.inlineBaseText : generation.inlineLastSyncedText);
     }
 
     function hideNativeGenerationLayer(layer, content) {
@@ -188,6 +194,7 @@
         const scene = currentNativeScene();
         const isPreviewTask = generation.task === 'rewrite' || generation.task === 'regenerate-selection';
         const hasPendingInline = !!generation.text
+            && generation.inlineLastSyncedText !== generation.inlineBaseText
             && !isPreviewTask
             && !!scene
             && generation.pendingSceneId === scene.id
@@ -200,7 +207,7 @@
             reportNativeGenerationEditorChanged();
             hideNativeGenerationLayer(layer, content);
             if (elements.generationOutputStatus) {
-                elements.generationOutputStatus.textContent = '正文已修改，生成结果已单独保留。请复制结果，或关闭结果后重新生成。';
+                elements.generationOutputStatus.textContent = '正文已修改，候选仍可查看。请复制候选，或放弃候选后重新生成。';
             }
             return false;
         }
@@ -254,20 +261,27 @@
             setNativeSaveStatus('请先停止生成，再写入历史结果。', 'info');
             return;
         }
-        if (generation.pendingSceneId && !restorePendingInlineGeneration()) return;
+        const pending = !!generation.pendingSceneId;
+        if (pending && !restorePendingInlineGeneration()) return;
         if (generation.text && (generation.task === 'rewrite' || generation.task === 'regenerate-selection')) {
-            setNativeSaveStatus('请先保留或撤回当前重写结果，再写入历史结果。', 'info');
+            setNativeSaveStatus('请先采纳或放弃当前候选，再打开历史候选。', 'info');
             return;
         }
+        resetNativeGenerationStreamFlags(generation);
         generation.beat = record.beat || '';
         generation.text = record.resultText || '';
         generation.reasoning = record.reasoning || '';
         generation.prompt = { messages: record.messages || [], asString: () => record.promptText || '' };
+        generation.continuationRequest = generation.prompt;
+        generation.continuationBeat = generation.beat;
+        generation.finishReason = record.finishReason || '';
+        generation.errorMessage = record.error && record.error.message || '';
+        generation.interruptReason = record.error ? 'failed' : '';
         generation.record = record;
-        if (!prepareInlineGeneration('fiction-prose', null)) return;
-        syncInlineGenerationToEditor();
-        flushNativeEditorFields();
-        markNativeDirty('历史生成已写入正文，未保存');
+        if (!pending && !prepareInlineGeneration('fiction-prose', null)) return;
+        generation.selectionTarget = null;
+        generation.selectionRequest = null;
+        setNativeSaveStatus('历史结果已作为候选打开，采纳后写入正文。', 'info');
         renderNativeGeneration();
     }
 
@@ -323,7 +337,7 @@
         if (elements.beatInput) elements.beatInput.value = generation.beat;
         if (elements.generationResult) elements.generationResult.textContent = '';
         if (elements.generationOutput) elements.generationOutput.hidden = false;
-        setNativeSaveStatus('正在重试...', 'info');
+        setNativeSaveStatus('正在按历史要求生成候选…', 'info');
         nativeEditorState.assistantPanel = 'generate';
         await startNativeGeneration();
     }
@@ -483,6 +497,8 @@
         generation.inlineSnapshotText = nativeEditorState.snapshot && nativeEditorState.snapshot.sceneContents
             ? nativeEditorState.snapshot.sceneContents[scene.id] : undefined;
         generation.task = task || 'fiction-prose';
+        generation.selectionTarget = null;
+        generation.selectionRequest = null;
         generation.pendingEditorChanged = false;
         return true;
     }
@@ -545,11 +561,6 @@
             renderNativeGeneration();
             return false;
         }
-        elements.editor.value = generation.inlineBaseText;
-        generation.inlineLastSyncedText = generation.inlineBaseText;
-        elements.editor.selectionStart = generation.insertionStart;
-        elements.editor.selectionEnd = generation.insertionEnd;
-        flushNativeEditorFields();
         return true;
     }
 
@@ -619,7 +630,7 @@
         elements.editor.selectionEnd = nextCursor;
     }
 
-    async function startNativeGeneration() {
+    async function startNativeGeneration(options = {}) {
         const elements = nativeEditorElements();
         if (elements.beatInput) nativeEditorState.generation.beat = elements.beatInput.value;
         if (settingsState.loading && settingsState.loadPromise) {
@@ -633,34 +644,48 @@
             setNativeSaveStatus('请先选择一个场景', 'error');
             return { ok: false, reason: 'no-scene' };
         }
-        if (nativeEditorState.generation.inProgress) return { ok: false, reason: 'in-progress' };
-        if (nativeEditorState.generation.genTask === 'beat' && !nativeEditorState.generation.beat.trim()) {
+        const generation = nativeEditorState.generation;
+        if (generation.inProgress) return { ok: false, reason: 'in-progress' };
+        const retryRequest = options.retry === true && generation.pendingSceneId && generation.continuationRequest;
+        if (generation.genTask === 'beat' && !retryRequest && !generation.beat.trim()) {
             setNativeSaveStatus('请输入 beat', 'error');
             return { ok: false, reason: 'empty-beat' };
         }
-        const generation = nativeEditorState.generation;
         const isCurrentRequest = () => nativeEditorState.snapshot === snapshot && nativeEditorState.generation === generation;
-        // Remove the pending draft before collecting context, otherwise a retry
-        // asks the provider to continue the very result it is meant to replace.
-        if (generation.pendingSceneId === scene.id && generation.task === 'fiction-prose') {
-            if (!isNativePendingInlineValueStable(elements)
-                && !(generation.text === '' && elements.editor && elements.editor.value === generation.inlineBaseText)) {
+        const pending = !!generation.pendingSceneId && generation.task === 'fiction-prose';
+        if ((generation.text || generation.pendingSceneId) && !pending) {
+            setNativeSaveStatus('请先采纳或放弃当前候选，再开始续写。', 'info');
+            return { ok: false, reason: 'pending-result' };
+        }
+        if (pending) {
+            if (!isNativePendingInlineValueStable(elements)) {
                 reportNativeGenerationEditorChanged();
                 return { ok: false, reason: 'editor-changed' };
             }
-            if (!restorePendingInlineGeneration()) return { ok: false, reason: 'editor-changed' };
         }
-        const prompt = buildNativePrompt();
+        const previous = pending && generation.text ? { ...generation } : null;
+        const prompt = options.retry === true && pending && generation.continuationRequest
+            ? generation.continuationRequest : buildNativePrompt();
         if (!prompt) {
             setNativeSaveStatus('Prompt 构建失败', 'error');
             return { ok: false, reason: 'no-prompt' };
         }
 
+        const requestBeat = options.retry === true && pending ? generation.continuationBeat : generation.beat;
+        const retainPrevious = () => {
+            if (!previous) return false;
+            Object.assign(generation, previous);
+            if (isCurrentRequest()) setNativeSaveStatus('本次生成未完成，上次候选仍可采纳；也可以同条件再试或修改要求。', 'info');
+            return true;
+        };
         generation.text = '';
         resetNativeGenerationStreamFlags(generation);
         generation.prompt = prompt;
         generation.record = null;
-        if (!prepareInlineGeneration('fiction-prose', prompt)) return { ok: false, reason: 'no-editor' };
+        if (!pending && !prepareInlineGeneration('fiction-prose', prompt)) return { ok: false, reason: 'no-editor' };
+        generation.continuationRequest = { ...prompt, messages: typeof structuredClone === 'function'
+            ? structuredClone(prompt.messages || []) : JSON.parse(JSON.stringify(prompt.messages || [])) };
+        generation.continuationBeat = requestBeat;
         generation.inProgress = true;
         syncNativeGenerationEditorLock();
         generation.abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -687,9 +712,6 @@
                 if (meta && meta.type === 'reasoning') generation.reasoning += token;
                 else if (!meta || meta.type === 'content') {
                     generation.text += token;
-                    if (nativeEditorState.generation === generation && nativeEditorState.snapshot === snapshot) {
-                        syncInlineGenerationToEditor({ preserveFocus: true });
-                    }
                 }
                 if (nativeEditorState.generation === generation) renderNativeGeneration();
             }, requestConfig);
@@ -715,7 +737,7 @@
                     projectId: snapshot.project && snapshot.project.id,
                     sceneId: scene.id,
                     task: 'fiction-prose',
-                    beat: generation.beat,
+                    beat: requestBeat,
                     messages: prompt.messages || [],
                     promptText: prompt.asString ? prompt.asString() : '',
                     resultText: result.text || generation.text,
@@ -724,24 +746,24 @@
                     usage: generation.usage,
                     maxTokens: requestConfig.useProviderDefaults ? null : requestConfig.maxTokens
                 })
-                : { id: `generation-${Date.now()}`, beat: generation.beat, resultText: generation.text, createdAt: new Date().toISOString() };
+                : { id: `generation-${Date.now()}`, beat: requestBeat, resultText: generation.text, createdAt: new Date().toISOString() };
             snapshot.promptHistory = snapshot.promptHistory || [];
             snapshot.promptHistory.push(record);
             generation.record = record;
             const truncated = generation.finishReason === 'length';
             if (generation.pendingEditorChanged) {
                 if (isCurrentRequest()) {
-                    markNativeDirty('生成结果已保留到历史，正文编辑保持不变');
+                    markNativeDirty('候选已存入历史，正文编辑保持不变');
                     reportNativeGenerationEditorChanged();
                 }
                 return { ok: false, reason: 'editor-changed', record };
             }
             if (isCurrentRequest()) {
-                if (nativePendingInlineTargetCurrent(elements)) flushNativeEditorFields();
                 markNativeDirty(truncated
-                    ? '输出达到额度或上下文上限，已写入部分正文，未保存。请检查后重试'
-                    : '生成结果已写入正文，未保存');
+                    ? '输出达到额度或上下文上限，部分候选已存入历史。请检查后同条件再试'
+                    : '候选已生成，采纳后写入正文');
             }
+            if (truncated) retainPrevious();
             return { ok: !truncated, reason: truncated ? 'truncated' : undefined, record };
         } catch (error) {
             if (error && error.name === 'AbortError') {
@@ -762,7 +784,7 @@
                     projectId: snapshot.project && snapshot.project.id,
                     sceneId: scene.id,
                     task: 'fiction-prose',
-                    beat: generation.beat,
+                    beat: requestBeat,
                     messages: prompt.messages || [],
                     resultText: generation.text,
                     reasoning: generation.reasoning,
@@ -778,13 +800,13 @@
             if (isCurrentRequest() && (generation.text || generation.record)) {
                 if (nativePendingInlineTargetCurrent(elements)) {
                     if (!isNativePendingInlineValueStable(elements)) reportNativeGenerationEditorChanged();
-                    flushNativeEditorFields();
                 }
-                markNativeDirty(generation.text ? '生成已中断，部分正文和历史已保留，未保存' : '生成已中断，历史记录未保存');
+                markNativeDirty(generation.text ? '生成已中断，部分候选已存入历史，未保存' : '生成已中断，历史记录未保存');
                 if (generation.pendingEditorChanged) reportNativeGenerationEditorChanged();
                 else if (generation.interruptReason === 'cancelled') setNativeSaveStatus('生成已取消，已收到的内容和历史将自动保存。', 'info');
                 else setNativeSaveStatus(`生成失败：${failureMessage}；已收到的内容和历史将自动保存。`, 'error');
             }
+            retainPrevious();
         } finally {
             if (nativeEditorState.generation === generation && nativePendingInlineTargetCurrent(elements)
                 && !isNativePendingInlineValueStable(elements)) reportNativeGenerationEditorChanged();
@@ -824,27 +846,66 @@
         return nativeAITaskRunner;
     }
 
+    function nativeSelectionSnapshotStable(target) {
+        const snapshot = nativeEditorState.snapshot;
+        if (!target || (target.snapshot && target.snapshot !== snapshot)) return false;
+        if (target.snapshotText === undefined || !snapshot.sceneContents) return true;
+        const current = snapshot.sceneContents[target.sceneId];
+        return current === target.snapshotText || current === target.baseText;
+    }
+
+    function nativeSelectionTargetStable(target) {
+        const editor = nativeEditorElements().editor;
+        const scene = currentNativeScene();
+        const snapshot = nativeEditorState.snapshot;
+        return !!(target && scene && editor && snapshot && scene.id === target.sceneId
+            && (snapshot.project && snapshot.project.id) === target.projectId
+            && editor.value === target.baseText && nativeSelectionSnapshotStable(target));
+    }
+
     function nativeSelectionTaskBlocked(action, retry = false) {
         const generation = nativeEditorState.generation;
         if (generation.inProgress) {
             setNativeSaveStatus('请先等待当前生成完成，或停止生成。', 'info');
             return 'in-progress';
         }
-        if (retry) {
+        const matchingTarget = generation.task === action && generation.selectionTarget;
+        if (retry || matchingTarget) {
             const target = generation.selectionTarget;
-            const scene = currentNativeScene();
-            const editor = nativeEditorElements().editor;
-            const projectId = nativeEditorState.snapshot && nativeEditorState.snapshot.project && nativeEditorState.snapshot.project.id;
-            if (generation.task !== action || !target || !generation.selectionRequest || !scene || !editor
-                || target.sceneId !== scene.id || target.projectId !== projectId || editor.value !== target.baseText) {
-                setNativeSaveStatus('原文或项目已变化，请先保留或撤回结果，再重新选择文本。', 'error');
+            if (generation.task !== action || !generation.selectionRequest || !nativeSelectionTargetStable(target)) {
+                setNativeSaveStatus('原文或项目已变化，请复制候选，或放弃候选后重新选择文本。', 'error');
                 return 'stale-selection';
             }
         } else if (generation.text || generation.pendingSceneId) {
-            setNativeSaveStatus('请先保留或撤回当前生成结果，再开始新的重写；重试请使用结果中的“重试”。', 'info');
+            setNativeSaveStatus('请先采纳或放弃当前候选，再开始新的重写；原要求再次生成可用“同条件再试”。', 'info');
             return 'pending-result';
         }
         return '';
+    }
+
+    function buildNativeSelectionCandidatePrompt(action, builder) {
+        const generation = nativeEditorState.generation;
+        const target = generation.task === action && generation.selectionRequest ? generation.selectionTarget : null;
+        const editor = nativeEditorElements().editor;
+        const active = typeof document !== 'undefined' && document.activeElement;
+        const scrollTop = editor && editor.scrollTop;
+        const scrollLeft = editor && editor.scrollLeft;
+        if (target && editor) {
+            // Requirement edits keep the immutable target even after focus and
+            // the visible textarea selection have moved elsewhere.
+            Object.assign(nativeEditorState.rewrite, {
+                selectionSceneId: target.sceneId, selectionProjectId: target.projectId,
+                selectionStart: target.start, selectionEnd: target.end,
+                originalText: target.selectedText, selectionBaseText: target.baseText,
+                selectionInvalidated: false
+            });
+            editor.setSelectionRange(target.start, target.end);
+        }
+        try { return builder(); }
+        finally {
+            if (active && active !== editor && typeof active.focus === 'function') active.focus({ preventScroll: true });
+            if (editor) { editor.scrollTop = scrollTop; editor.scrollLeft = scrollLeft; }
+        }
     }
 
     function openNativeRegenerateSettings() {
@@ -858,10 +919,23 @@
         nativeEditorState.assistantPanelByGroup = nativeEditorState.assistantPanelByGroup || {};
         nativeEditorState.assistantPanelByGroup.writing = 'rewrite';
         renderNativeEditor();
-        const details = document.querySelector('[data-native-rewrite-regenerate]');
-        if (details) { details.open = true; details.scrollIntoView({ block: 'nearest' }); }
-        const input = nativeEditorElements().regenerateInstruction;
-        if (input) input.focus({ preventScroll: true });
+        const snapshot = nativeEditorState.snapshot;
+        const sceneId = currentNativeScene() && currentNativeScene().id;
+        // Let the menu click and outside-click dismissals finish before opening
+        // the nested controls and transferring keyboard focus into them.
+        window.setTimeout(() => {
+            if (nativeEditorState.snapshot !== snapshot || nativeEditorState.assistantPanel !== 'rewrite'
+                || !currentNativeScene() || currentNativeScene().id !== sceneId) return;
+            const details = document.querySelector('[data-native-rewrite-regenerate]');
+            for (let ancestor = details; ancestor; ancestor = ancestor.parentElement) {
+                if (ancestor.tagName === 'DETAILS') ancestor.open = true;
+            }
+            const input = nativeEditorElements().regenerateInstruction;
+            if (input) {
+                input.focus({ preventScroll: true });
+                input.scrollIntoView({ block: 'nearest' });
+            }
+        }, 0);
     }
 
     async function runNativeSelectionAITask(options) {
@@ -877,10 +951,12 @@
             return { ok: false, reason: 'missing-runner', message: 'AI 任务执行器未加载' };
         }
 
-        const previous = options.retry && generation.text ? { ...generation } : null;
-        const target = options.retry ? generation.selectionTarget : {
+        const previous = generation.text ? { ...generation } : null;
+        const target = (generation.task === options.action && generation.selectionRequest && generation.selectionTarget) || {
             projectId: snapshot.project && snapshot.project.id,
             sceneId: scene.id,
+            snapshot,
+            snapshotText: snapshot.sceneContents && snapshot.sceneContents[scene.id],
             baseText: nativeEditorElements().editor.value,
             ...prompt.selection
         };
@@ -891,7 +967,7 @@
         const retainPrevious = () => {
             if (!previous) return false;
             Object.assign(generation, previous);
-            if (isCurrent()) setNativeSaveStatus('本次重试未完成，已保留上次结果；可继续重试或确认。', 'info');
+            if (isCurrent()) setNativeSaveStatus('本次生成未完成，上次候选仍可采纳；也可以同条件再试或修改要求。', 'info');
             return true;
         };
         generation.task = options.action;
@@ -904,6 +980,7 @@
         generation.lastAcceptedSceneId = scene.id;
         generation.inlineBaseText = '';
         generation.pendingSceneId = '';
+        generation.pendingEditorChanged = false;
         generation.inProgress = true;
         syncNativeGenerationEditorLock();
         generation.abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -945,9 +1022,10 @@
                     renderNativeGeneration();
                 }
             });
-            if (!result.ok) {
+            if (isCurrent() && !nativeSelectionTargetStable(target)) reportNativeGenerationEditorChanged();
+            if (!result.ok || !String(result.text || '').trim()) {
                 console.error(options.logLabel, result.error);
-                const message = result.error && result.error.message ? result.error.message : 'AI 任务执行失败';
+                const message = result.error && result.error.message ? result.error.message : '模型没有返回正文内容。';
                 generation.errorMessage = message;
                 generation.aiTaskRecord = result.record;
                 if (result.record) {
@@ -955,14 +1033,14 @@
                     snapshot.promptHistory = snapshot.promptHistory || [];
                     snapshot.promptHistory.push(partialRecord);
                     generation.record = partialRecord;
-                    if (isCurrentRequest()) markNativeDirty('未完成的选区生成结果已保留到历史，未保存');
+                    if (isCurrentRequest()) markNativeDirty('未完成的选区候选已存入历史，未保存');
                 }
                 generation.interruptReason = result.status === 'cancelled' ? 'cancelled' : 'failed';
                 if (!retainPrevious() && isCurrent()) {
                     if (result.status === 'cancelled') setNativeSaveStatus('生成已取消', 'info');
                     else setNativeSaveStatus(`${options.failurePrefix}：${message}`, 'error');
                 }
-                return { ok: false, reason: result.status || 'failed', message };
+                return { ok: false, reason: result.ok ? 'empty' : result.status || 'failed', message };
             }
 
             generation.text = result.text;
@@ -978,7 +1056,11 @@
             generation.record = record;
             generation.aiTaskRecord = result.record;
             generation.lastAcceptedSceneId = scene.id;
-            if (isCurrentRequest()) markNativeDirty('选区生成结果已保留到历史，未保存');
+            if (isCurrentRequest()) markNativeDirty('选区候选已存入历史，未保存');
+            if (generation.pendingEditorChanged) {
+                if (isCurrent()) reportNativeGenerationEditorChanged();
+                return { ok: false, reason: 'editor-changed', record };
+            }
             if (isCurrent()) setNativeSaveStatus(options.successStatus, 'ok');
             return { ok: true, record, aiTaskRecord: result.record };
         } catch (error) {
@@ -989,6 +1071,7 @@
             }
             return { ok: false, reason: 'failed' };
         } finally {
+            if (isCurrent() && !nativeSelectionTargetStable(target)) reportNativeGenerationEditorChanged();
             generation.inProgress = false;
             generation.abortController = null;
             generation.aiTaskTargetKey = '';
@@ -1017,7 +1100,7 @@
             setNativeSaveStatus('正文或场景已变化，请重新执行。', 'info');
             return { ok: false, reason: 'scene-changed' };
         }
-        var prompt = options.retry === true ? nativeEditorState.generation.selectionRequest : buildNativeRewritePrompt();
+        var prompt = options.retry === true ? nativeEditorState.generation.selectionRequest : buildNativeSelectionCandidatePrompt('rewrite', buildNativeRewritePrompt);
         var scene = currentNativeScene();
         if (!prompt || !scene) {
             setNativeSaveStatus('请先在正文中选中文本', 'error');
@@ -1059,7 +1142,7 @@
             setNativeSaveStatus('正文或场景已变化，请重新执行。', 'info');
             return { ok: false, reason: 'scene-changed' };
         }
-        var prompt = options.retry === true ? nativeEditorState.generation.selectionRequest : buildNativeRegenerateSelectionPrompt();
+        var prompt = options.retry === true ? nativeEditorState.generation.selectionRequest : buildNativeSelectionCandidatePrompt('regenerate-selection', buildNativeRegenerateSelectionPrompt);
         var scene = currentNativeScene();
         if (!prompt || !scene) {
             setNativeSaveStatus('请先在正文中选中要重生成的文本', 'error');
@@ -1101,7 +1184,7 @@
         const generation = nativeEditorState.generation;
         if (!snapshot || !scene || !chapter || generation.inProgress) return;
         if (generation.text && generation.task !== 'summary') {
-            setNativeSaveStatus('请先保留或撤回当前生成结果，再生成摘要。', 'info');
+            setNativeSaveStatus('请先采纳或放弃当前候选，再生成摘要。', 'info');
             return;
         }
         flushNativeEditorFields();
@@ -1142,6 +1225,8 @@
         const sourceContents = sourceScenes.map((item) => [item.id, String((snapshot.sceneContents || {})[item.id] || '')]);
         resetNativeGenerationStreamFlags(generation);
         generation.task = 'summary';
+        generation.selectionTarget = null;
+        generation.selectionRequest = null;
         generation.summaryScope = scope;
         generation.prompt = prompt;
         generation.record = null;
@@ -1213,120 +1298,6 @@
             generation.abortController = null;
             if (isCurrentTask()) renderNativeGeneration();
         }
-    }
-
-    function acceptNativeGeneration() {
-        const elements = nativeEditorElements();
-        const scene = currentNativeScene();
-        const generation = nativeEditorState.generation;
-        if (!scene || !generation.text || !elements.editor || generation.inProgress) return;
-        if (!isNativePendingInlineValueStable(elements)) {
-            reportNativeGenerationEditorChanged();
-            syncNativeGenerationLayer();
-            renderNativeGeneration();
-            return;
-        }
-        syncInlineGenerationToEditor();
-        elements.editor.selectionStart = generation.insertionStart + formatInlineGeneratedText(generation.text || '').length;
-        elements.editor.selectionEnd = elements.editor.selectionStart;
-        generation.lastAcceptedSceneId = scene.id;
-        generation.text = '';
-        resetNativeGenerationStreamFlags(generation);
-        generation.inlineBaseText = '';
-        generation.pendingSceneId = '';
-        generation.pendingEditorChanged = false;
-        flushNativeEditorFields();
-        markNativeDirty('已保留生成内容，未保存');
-        renderNativeEditor();
-        renderNativeGeneration();
-    }
-
-    function discardNativeGeneration() {
-        const elements = nativeEditorElements();
-        const generation = nativeEditorState.generation;
-        if (generation.inProgress) return;
-        const editorChanged = !!generation.pendingSceneId && !isNativePendingInlineValueStable(elements);
-        if (elements.editor && generation.pendingSceneId && !editorChanged) {
-            elements.editor.value = generation.inlineBaseText;
-            flushNativeEditorFields();
-            markNativeDirty('已撤回生成内容，未保存');
-        }
-        // A changed manuscript is now owned by the user. Closing its result
-        // only releases the pending state; the complete output stays in history.
-        if (editorChanged && generation.text && !generation.record) {
-            const snapshot = generation.pendingSnapshot || nativeEditorState.snapshot;
-            if (snapshot) {
-                snapshot.promptHistory = snapshot.promptHistory || [];
-                snapshot.promptHistory.push({
-                    id: `generation-${Date.now()}`, sceneId: generation.pendingSceneId,
-                    task: generation.task, beat: generation.beat, resultText: generation.text,
-                    reasoning: generation.reasoning || '', createdAt: new Date().toISOString()
-                });
-            }
-        }
-        generation.text = '';
-        resetNativeGenerationStreamFlags(generation);
-        generation.inlineBaseText = '';
-        generation.pendingSceneId = '';
-        generation.pendingSnapshot = null;
-        generation.pendingEditorChanged = false;
-        generation.task = '';
-        generation.selectionTarget = null;
-        renderNativeGeneration();
-        if (editorChanged) markNativeDirty('已保留正文编辑，生成结果可在历史中找回');
-        setNativeSaveStatus(editorChanged ? '已保留正文编辑，生成结果可在历史中找回。' : '已撤回生成内容', 'info');
-    }
-
-    function acceptNativeRewrite() {
-        var elements = nativeEditorElements();
-        var scene = currentNativeScene();
-        var generation = nativeEditorState.generation;
-        if (!scene || !generation.text || !elements.editor) return;
-        if (generation.inProgress) return;
-        const target = generation.selectionTarget;
-        if (!target || target.sceneId !== scene.id
-            || target.projectId !== (nativeEditorState.snapshot && nativeEditorState.snapshot.project && nativeEditorState.snapshot.project.id)
-            || elements.editor.value !== target.baseText) {
-            setNativeSaveStatus('原文或项目已变化，无法安全替换。请复制保留结果，或撤回后重新选择文本。', 'error');
-            return;
-        }
-        if (generation.lastAcceptedSceneId && generation.lastAcceptedSceneId !== scene.id) {
-            setNativeSaveStatus('已切换场景，改写结果已失效。请回到原场景或重新执行改写。', 'error');
-            return;
-        }
-        var origStart = target.start;
-        var origEnd = target.end;
-        var origText = target.selectedText;
-        var currentSelection = elements.editor.value.slice(origStart, origEnd);
-        if (origText && currentSelection !== origText) {
-            setNativeSaveStatus('原文已发生变化，无法安全替换。请重新选中并执行改写。', 'error');
-            return;
-        }
-        if (origStart < origEnd) {
-            var before = elements.editor.value.slice(0, origStart);
-            var after = elements.editor.value.slice(origEnd);
-            var replacement = generation.text || '';
-            elements.editor.value = before + replacement + after;
-            elements.editor.selectionStart = origStart;
-            elements.editor.selectionEnd = origStart + replacement.length;
-            elements.editor.focus();
-            flushNativeEditorFields();
-            markNativeDirty('已接受改写结果，未保存');
-        }
-        generation.lastAcceptedSceneId = scene.id;
-        generation.text = '';
-        resetNativeGenerationStreamFlags(generation);
-        generation.inlineBaseText = '';
-        generation.pendingSceneId = '';
-        generation.pendingEditorChanged = false;
-        generation.task = '';
-        generation.selectionTarget = null;
-        nativeEditorState.rewrite.originalText = '';
-        nativeEditorState.rewrite.selectionStart = 0;
-        nativeEditorState.rewrite.selectionEnd = 0;
-        renderNativeEditor();
-        renderNativeGeneration();
-        setNativeSaveStatus('已接受改写结果', 'ok');
     }
 
     function cancelNativeGeneration() {

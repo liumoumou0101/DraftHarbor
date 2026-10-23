@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const { startDesktopServers } = require('../desktop/local-server');
 const projectService = require('../desktop/services/project-service');
 const compendiumService = require('../desktop/services/compendium-service');
-const { setAssistantPlacement } = require('./helpers/native-panel');
+
 
 const projectRoot = path.resolve(__dirname, '..');
 const reportDir = path.join(projectRoot, '.ai_state', 'test_reports', 'phase58_realistic_writer');
@@ -211,9 +211,9 @@ async function auditViewport(page, label) {
 
     const groups = [
       ['editor toolbar', '.desktop-native-editor-actions button:not([hidden]), .desktop-native-editor-actions > div > span:not([hidden])'],
-      ['assistant tabs', '.desktop-native-assistant-tabs button:not([hidden])'],
+      ['desk modes', '[data-native-desk-mode]'],
       ['outline scenes', '.desktop-native-scene'],
-      ['copilot cards', '.desktop-native-copilot-brief, .desktop-native-copilot-context, .desktop-native-copilot-suggestions']
+      ['scene overview', '.writer-desk-scene-card, .writer-desk-reference-section']
     ];
 
     for (const [name, selector] of groups) {
@@ -237,9 +237,7 @@ async function auditViewport(page, label) {
     const editor = document.querySelector('[data-native-scene-editor]');
     if (editor) {
       const editorRect = rectOf(editor);
-      const writer = document.querySelector('[data-native-writer]');
-      const rightOnLaptop = window.innerWidth <= 1280 && writer && !writer.classList.contains('is-assistant-bottom');
-      const minWidth = rightOnLaptop ? 360 : 420;
+      const minWidth = window.innerWidth <= 1280 ? 360 : 420;
       if (editorRect.width < minWidth) issues.push(`${auditLabel}: manuscript editor too narrow (${editorRect.width}px)`);
       if (editor.scrollHeight <= editor.clientHeight) issues.push(`${auditLabel}: realistic prose should create manuscript scroll density`);
     }
@@ -266,10 +264,12 @@ async function auditViewport(page, label) {
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: viewports[0] });
     await openWriterProject(page, servers.appUrl);
+    await page.locator('[data-native-desk-appearance-toggle]').click();
+    await page.locator('[data-native-desk-theme]').selectOption('global');
+    await page.locator('[data-native-desk-appearance-close]').click();
 
     const allIssues = [];
-    for (const placement of ['bottom', 'right']) {
-      await setAssistantPlacement(page, placement);
+    {
       for (const theme of themes) {
         await page.evaluate((nextTheme) => {
           if (typeof applyDesktopTheme === 'function') applyDesktopTheme(nextTheme);
@@ -283,7 +283,7 @@ async function auditViewport(page, label) {
         for (const viewport of themeViewports) {
           await page.setViewportSize(viewport);
           await page.waitForTimeout(180);
-          const label = `${theme}-${placement}-${viewport.width}x${viewport.height}`;
+          const label = `${theme}-desk-${viewport.width}x${viewport.height}`;
           await page.screenshot({ path: path.join(reportDir, `realistic-${label}.png`), fullPage: false });
           allIssues.push(...await auditViewport(page, label));
         }
@@ -294,7 +294,8 @@ async function auditViewport(page, label) {
     console.log(`Realistic writer visual audit passed. Screenshots saved to ${path.relative(projectRoot, reportDir)}`);
   } finally {
     if (browser) await browser.close();
-    if (servers && typeof servers.close === 'function') servers.close();
+    if (servers && typeof servers.close === 'function') await servers.close();
+    await fs.rm(dataRoot, { recursive: true, force: true });
   }
 })().catch((error) => {
   console.error(error.stack || error.message || error);

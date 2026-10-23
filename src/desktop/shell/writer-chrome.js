@@ -6,8 +6,9 @@
     }
 
     function nativeWriterChromeGroup(panel) {
-        const tab = document.querySelector(`[data-native-panel-tab="${panel || 'generate'}"]`);
-        return (tab && tab.dataset.nativePanelGroup) || 'writing';
+        if (['characters', 'context'].includes(panel)) return 'context';
+        if (['metadata', 'structure', 'search', 'history'].includes(panel)) return 'document';
+        return 'writing';
     }
 
     function syncRewriteChip() {

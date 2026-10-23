@@ -106,13 +106,16 @@ async function openReasoning(page) {
 const cases = [
     ['history reuse retains the selected result after stream state reset', async page => {
         await page.evaluate(() => {
+            const editor = document.createElement('textarea');
+            editor.value = 'Original manuscript.';
+            editor.dataset.testEditor = '';
             const history = document.createElement('div');
             history.dataset.testHistory = '';
             const result = document.createElement('div');
             result.dataset.testResult = '';
-            document.body.append(history, result);
+            document.body.append(editor, history, result);
             const previousElements = window.nativeEditorElements;
-            window.nativeEditorElements = () => ({ ...previousElements(), generationHistory: history, generationResult: result });
+            window.nativeEditorElements = () => ({ ...previousElements(), editor, generationHistory: history, generationResult: result });
             nativeEditorState.snapshot.promptHistory = Array.from({ length: 6 }, (_value, index) => ({
                 id: `history-${index}`, sceneId: 'scene-1', task: 'fiction-prose',
                 beat: `Stored prompt ${index}`, resultText: `Stored result ${index}.`,
@@ -155,6 +158,13 @@ const cases = [
             beat: 'Stored prompt 5', text: 'Stored result 5.', reasoning: 'Stored reasoning 5.',
             prompt: 'Full prompt 5.', displayed: 'Stored result 5.', interruptReason: '', records: 6
         });
+        const accepted = await page.evaluate(() => {
+            window.updateNativeStats = () => {};
+            window.renderNativeEditor = () => {};
+            window.acceptNativeGeneration();
+            return document.querySelector('[data-test-editor]').value;
+        });
+        assert.strictEqual(accepted, 'Original manuscript.\n\nStored result 5.', 'reused history must be an adoptable candidate');
     }],
     ['answer-only streams never report waiting for reasoning', async page => {
         await renderState(page, { inProgress: true, text: 'Visible answer', reasoning: '' });
@@ -451,7 +461,7 @@ const cases = [
         assert.strictEqual(result.requests, 0);
         assert.strictEqual(result.answer, 'UNCONFIRMED ANSWER');
         assert.strictEqual(result.reasoning, 'Prior reasoning.');
-        assert.ok(/保留|撤回/.test(result.status));
+        assert.ok(/采纳.*放弃.*候选/.test(result.status));
     }],
     ['a summary that finishes after switching scenes updates only its captured source', async page => {
         await page.evaluate(() => {
@@ -512,7 +522,7 @@ const cases = [
 
 (async () => {
     const root = path.resolve(__dirname, '..');
-    const files = ['writer-generation-position.js', 'writer-generation-view.js', 'writer-generation.js'];
+    const files = ['writer-generation-position.js', 'writer-generation-view.js', 'writer-generation.js', 'writer-generation-acceptance.js'];
     const sources = await Promise.all(files.map(file => fs.readFile(path.join(root, 'src/desktop/shell', file), 'utf8')));
     const browser = await chromium.launch({ headless: true });
     let failures = 0;

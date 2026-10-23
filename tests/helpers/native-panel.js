@@ -10,20 +10,12 @@ const PANEL_GROUP = {
 };
 
 async function openNativePanel(page, tab) {
-  const desk = await page.locator('[data-native-writer]').evaluate(el => el.classList.contains('is-literary-desk'));
-  if (desk) {
-    if (tab === 'generate' || tab === 'rewrite') {
-      await page.locator(`[data-native-desk-mode="${tab === 'rewrite' ? 'revise' : 'write'}"]`).click();
-      const composerToggle = page.locator('[data-native-desk-composer-toggle]');
-      if (await composerToggle.isVisible() && await composerToggle.getAttribute('aria-expanded') === 'false') await composerToggle.click();
-    } else {
-      await page.locator('[data-native-desk-tool]').selectOption(tab);
-    }
-    await page.locator(`[data-native-panel="${tab}"]`).waitFor({ state: 'visible' });
-    return;
+  if (tab === 'generate' || tab === 'rewrite') {
+    await page.locator(`[data-native-desk-mode="${tab === 'rewrite' ? 'revise' : 'write'}"]`).click();
+  } else {
+    await page.locator('[data-native-desk-tool]').selectOption(tab);
   }
-  await page.click(`[data-native-assistant-group="${PANEL_GROUP[tab]}"]`);
-  await page.click(`[data-native-panel-tab="${tab}"]`);
+  await page.locator(`[data-native-panel="${tab}"]`).waitFor({ state: 'visible' });
 }
 
 async function openGenerationAdvanced(page) {
@@ -31,9 +23,10 @@ async function openGenerationAdvanced(page) {
   if (await dialog.count()) {
     const open = await dialog.evaluate((el) => el.open);
     if (!open) {
-      const composerToggle = page.locator('[data-native-desk-composer-toggle]');
-      if (await composerToggle.isVisible() && await composerToggle.getAttribute('aria-expanded') === 'false') await composerToggle.click();
-      await page.locator('[data-native-open-writer-settings]:visible').first().click();
+      const panel = page.locator('[data-native-desk-dock] [data-native-panel]:visible');
+      const button = panel.locator('[data-native-open-writer-settings]').first();
+      await revealNativeControl(button);
+      await button.click();
       await page.waitForFunction(() => {
         const el = document.querySelector('[data-native-writer-settings-dialog]');
         return el && el.open;
@@ -43,6 +36,16 @@ async function openGenerationAdvanced(page) {
   }
   const advanced = page.locator('[data-native-generation-advanced]');
   if (!await advanced.evaluate(el => el.open)) await advanced.locator('summary').click();
+}
+
+async function revealNativeControl(control) {
+  // Open nested disclosures through their actual summaries, from the outside in.
+  // This also keeps keyboard/visibility failures observable to the caller.
+  const ancestors = control.locator('xpath=ancestor::details');
+  for (let index = 0; index < await ancestors.count(); index += 1) {
+    const details = ancestors.nth(index);
+    if (!await details.evaluate(el => el.open)) await details.locator(':scope > summary').click();
+  }
 }
 
 async function closeGenerationAdvanced(page) {
@@ -81,19 +84,6 @@ async function openOutlineMenu(page, selector) {
   });
 }
 
-async function setAssistantPlacement(page, placement) {
-  const desk = await page.locator('[data-native-writer]').evaluate(el => el.classList.contains('is-literary-desk'));
-  if (desk) await page.locator('[data-native-desk-layout]').click();
-  const wantBottom = placement === 'bottom';
-  const isBottom = await page.evaluate(() => document.querySelector('[data-native-writer]').classList.contains('is-assistant-bottom'));
-  if (isBottom === wantBottom) return;
-  await clickMoreAction(page, '[data-native-assistant-placement]');
-  await page.waitForFunction((want) => {
-    const writer = document.querySelector('[data-native-writer]');
-    return writer && writer.classList.contains('is-assistant-bottom') === want;
-  }, wantBottom);
-}
-
 module.exports = {
   PANEL_GROUP,
   openNativePanel,
@@ -102,5 +92,5 @@ module.exports = {
   openMoreMenu,
   clickMoreAction,
   openOutlineMenu,
-  setAssistantPlacement
+  revealNativeControl
 };

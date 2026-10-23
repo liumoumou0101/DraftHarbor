@@ -698,7 +698,7 @@
                 } else if (nativeEditorState.generation.genTask === 'summary') {
                     generateNativeSummary('scene');
                 } else {
-                    startNativeGeneration();
+                    startNativeGeneration({ retry: true });
                 }
             }
             if (target.dataset.nativeDiscardGeneration !== undefined) discardNativeGeneration();

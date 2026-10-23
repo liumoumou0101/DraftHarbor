@@ -5,7 +5,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const { startDesktopServers } = require('../desktop/local-server');
 const projectService = require('../desktop/services/project-service');
-const { setAssistantPlacement } = require('./helpers/native-panel');
+const { openGenerationAdvanced, closeGenerationAdvanced } = require('./helpers/native-panel');
 
 const projectRoot = path.resolve(__dirname, '..');
 const reportDir = path.join(projectRoot, '.ai_state', 'test_reports', 'writer_layout_audit');
@@ -33,265 +33,66 @@ async function openWriterProject(page, appUrl) {
   await page.waitForFunction(() => document.querySelector('#desktop-root')?.dataset.view === 'writer');
   await page.waitForFunction(() => document.querySelector('[data-native-project-title]')?.textContent.includes('Writer Layout Audit Project'));
   await page.waitForSelector('.desktop-native-scene', { timeout: 10000 });
-  await page.locator('.desktop-native-scene').first().click();
   await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]') && !document.querySelector('[data-native-scene-editor]').disabled);
 }
 
-async function auditCurrentViewport(page, label) {
-  return page.evaluate((auditLabel) => {
-    const issues = [];
-    const tolerance = 2;
-
-    function rectOf(element) {
+async function auditCurrentViewport(page, label, focus = false) {
+  return page.evaluate(({ auditLabel, focusMode }) => {
+    const issues = [], tolerance = 2;
+    const get = selector => document.querySelector(selector);
+    const visible = element => !!element && element.checkVisibility() && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+    const box = selector => get(selector)?.getBoundingClientRect();
+    const overlaps = (a, b) => a && b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > tolerance
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > tolerance;
+    const issue = message => issues.push(auditLabel + ': ' + message);
+    if (document.documentElement.scrollWidth > innerWidth + tolerance) issue('horizontal document overflow');
+    const writer = get('[data-native-writer]');
+    if (!writer.classList.contains('is-literary-desk') || writer.classList.contains('is-assistant-bottom')) issue('writer must use the single desk layout');
+    if (get('[data-native-desk-layout]') || get('[data-native-assistant-placement]')) issue('retired layout control is still present');
+    const required = ['[data-native-desk-toolbar]', '[data-native-scene-editor]', '[data-native-desk-dock]', '[data-native-beat-input]', '[data-native-generate]', '[data-native-desk-appearance-toggle]'];
+    required.push(focusMode ? '[data-native-desk-focus-exit]' : '[data-native-desk-tool]');
+    for (const selector of required) {
+      const element = get(selector);
+      if (!visible(element)) { issue(selector + ' is not visible'); continue; }
       const rect = element.getBoundingClientRect();
-      return {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-        label: (element.textContent || element.getAttribute('title') || element.getAttribute('aria-label') || element.className || element.tagName)
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 80)
-      };
+      if (rect.left < -tolerance || rect.top < -tolerance || rect.right > innerWidth + tolerance || rect.bottom > innerHeight + tolerance) issue(selector + ' is outside the viewport');
     }
-
-    function isVisible(element) {
-      const rect = element.getBoundingClientRect();
-      const style = window.getComputedStyle(element);
-      return rect.width > 1
-        && rect.height > 1
-        && style.display !== 'none'
-        && style.visibility !== 'hidden'
-        && element.offsetParent !== null;
+    const editor = box('[data-native-scene-editor]'), dock = box('[data-native-desk-dock]'), toolbar = box('[data-native-desk-toolbar]');
+    const body = box('.desktop-native-editor-body');
+    const minHeight = innerHeight <= 680 ? 260 : innerHeight <= 768 ? 300 : innerHeight >= 1400 ? 850 : 500;
+    if (editor.height + tolerance < minHeight) issue('manuscript height ' + Math.round(editor.height) + 'px < ' + minHeight + 'px');
+    const minWidth = focusMode ? 700 : innerWidth <= 1280 ? 360 : 420;
+    if (editor.width + tolerance < minWidth) issue('manuscript width ' + Math.round(editor.width) + 'px < ' + minWidth + 'px');
+    if (overlaps(editor, dock) || overlaps(editor, toolbar)) issue('composer or toolbar overlaps manuscript');
+    const action = box('[data-native-generate]');
+    if (action.height < 44 || action.width < 44) issue('generation action must have a 44px target');
+    if (action.bottom > dock.bottom + tolerance || action.top < dock.top - tolerance) issue('generation action escaped requirements dock');
+    const beat = box('[data-native-beat-input]');
+    const composer = get('[data-native-composer="generate"]');
+    const composerStyle = getComputedStyle(composer);
+    const expectedInputWidth = composer.clientWidth - parseFloat(composerStyle.paddingLeft) - parseFloat(composerStyle.paddingRight);
+    if (beat.height < 42 || beat.width + tolerance < expectedInputWidth) issue('requirements input does not use the composer');
+    if (focusMode) {
+      if (!writer.classList.contains('is-focus-mode')) issue('writer is not in focus mode');
+      if (visible(get('.desktop-native-outline')) || visible(get('.desktop-native-assistant'))) issue('focus mode still shows sidebars without a candidate');
+      if (body.width + tolerance < writer.getBoundingClientRect().width * 0.85) issue('focus mode leaves unused sidebar columns');
+    } else {
+      const assistant = box('.desktop-native-assistant');
+      if (overlaps(editor, assistant)) issue('sidebar overlaps manuscript');
+      if (innerWidth > 1100 && !visible(get('.desktop-native-outline'))) issue('outline is not visible');
     }
-
-    function intersects(a, b) {
-      return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) > tolerance
-        && Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) > tolerance;
+    const controls = Array.from(document.querySelectorAll('[data-native-desk-mode], .desktop-native-core-actions > button, [data-native-more-tools], .writer-desk-toolbar-actions > button')).filter(visible);
+    for (let index = 0; index < controls.length; index++) {
+      const element = controls[index], rect = element.getBoundingClientRect();
+      if (element.scrollWidth > element.clientWidth + tolerance) issue('clipped toolbar label: ' + element.textContent.trim());
+      for (const other of controls.slice(index + 1)) if (overlaps(rect, other.getBoundingClientRect())) issue('toolbar controls overlap');
     }
-
-    const doc = document.documentElement;
-    if (doc.scrollWidth > window.innerWidth + tolerance) {
-      issues.push(`${auditLabel}: horizontal overflow ${doc.scrollWidth}px > ${window.innerWidth}px`);
-    }
-
-    const root = document.querySelector('#desktop-root');
-    if (root) {
-      const rootRect = rectOf(root);
-      if (rootRect.left < -tolerance || rootRect.right > window.innerWidth + tolerance) {
-        issues.push(`${auditLabel}: desktop root exceeds viewport horizontally`);
-      }
-    }
-
-    const groups = [
-      ['context strip actions', '.desktop-context-strip button:not([hidden])'],
-      ['editor header actions', '.desktop-native-core-actions > .desktop-native-toolbar-button:not([hidden]), .desktop-native-more-wrap > [data-native-more-tools]'],
-      ['assistant tabs', '.desktop-native-assistant-tabs button:not([hidden])'],
-      ['outline actions', '.desktop-native-outline-actions button:not([hidden])'],
-      ['rail navigation', '.desktop-nav-item']
-    ];
-
-    for (const [name, selector] of groups) {
-      const rects = Array.from(document.querySelectorAll(selector))
-        .filter(isVisible)
-        .map(rectOf);
-
-      for (let i = 0; i < rects.length; i += 1) {
-        const rect = rects[i];
-        if (rect.left < -tolerance || rect.right > window.innerWidth + tolerance) {
-          issues.push(`${auditLabel}: ${name} item outside viewport: ${rect.label}`);
-        }
-        for (let j = i + 1; j < rects.length; j += 1) {
-          if (intersects(rect, rects[j])) {
-            issues.push(`${auditLabel}: ${name} overlap: "${rect.label}" with "${rects[j].label}"`);
-          }
-        }
-      }
-    }
-
-    const unclippedSelectors = [
-      '.desktop-context-strip button:not([hidden])',
-      '.desktop-native-core-actions > .desktop-native-toolbar-button:not([hidden]), .desktop-native-more-wrap > [data-native-more-tools]',
-      '.desktop-native-assistant-tabs button:not([hidden])',
-      '.desktop-native-outline-actions button:not([hidden])'
-    ];
-
-    for (const element of document.querySelectorAll(unclippedSelectors.join(','))) {
-      if (!isVisible(element)) continue;
-      if (element.scrollWidth > element.clientWidth + tolerance || element.scrollHeight > element.clientHeight + tolerance) {
-        issues.push(`${auditLabel}: clipped control text: ${rectOf(element).label}`);
-      }
-    }
-
-    const header = document.querySelector('.desktop-native-editor-header');
-    if (header) {
-      const headerHeight = header.getBoundingClientRect().height;
-      if (window.innerWidth > 980 && headerHeight > 42) {
-        issues.push(`${auditLabel}: editor header height ${Math.round(headerHeight)}px > 42px`);
-      }
-    }
-
-    const editor = document.querySelector('[data-native-scene-editor]');
-    const assistant = document.querySelector('.desktop-native-assistant');
-    const generate = document.querySelector('[data-native-generate]');
-    const writer = document.querySelector('[data-native-writer]');
-    if (editor && isVisible(editor)) {
-      const floor = {
-        680: 180,
-        720: 280,
-        768: 300,
-        1061: 420,
-        1080: 520,
-        1440: 700
-      }[window.innerHeight];
-      if (floor && editor.getBoundingClientRect().height + tolerance < floor) {
-        issues.push(`${auditLabel}: textarea height ${Math.round(editor.getBoundingClientRect().height)}px < ${floor}px`);
-      }
-      if (window.innerWidth <= 980 && writer && editor.getBoundingClientRect().width < writer.clientWidth * 0.8) {
-        issues.push(`${auditLabel}: narrow window editor is trapped in a sidebar column`);
-      }
-      if (window.innerWidth === 2560 && writer) {
-        const paperWidth = editor.getBoundingClientRect().width;
-        const minPaper = writer.classList.contains('is-assistant-bottom') ? 1480 : 1080;
-        if (paperWidth + tolerance < minPaper) {
-          issues.push(`${auditLabel}: 2K paper width ${Math.round(paperWidth)}px < ${minPaper}px`);
-        }
-      }
-    }
-    if (assistant && writer && writer.classList.contains('is-assistant-bottom')) {
-      if (generate && isVisible(generate)) {
-        const dockRect = assistant.getBoundingClientRect();
-        const generateRect = generate.getBoundingClientRect();
-        if (generateRect.bottom > dockRect.bottom + tolerance || generateRect.top < dockRect.top - tolerance) {
-          issues.push(`${auditLabel}: generate button is outside the dock`);
-        }
-      }
-      const visibleTabs = Array.from(document.querySelectorAll('[data-native-panel-tab]')).filter(isVisible);
-      const groups = new Set(visibleTabs.map((tab) => tab.dataset.nativePanelGroup));
-      if (groups.size > 1) {
-        issues.push(`${auditLabel}: visible panel tabs span multiple groups: ${Array.from(groups).join(',')}`);
-      }
-    }
-
-    if (window.innerHeight === 720 && writer) {
-      const writerHeight = writer.getBoundingClientRect().height;
-      if (writerHeight < 640) {
-        issues.push(`${auditLabel}: writer workspace ${Math.round(writerHeight)}px collapsed below 640px`);
-      }
-    }
-
-    const generatePanel = document.querySelector('[data-native-panel="generate"]');
-    if (generatePanel && assistant && writer && writer.classList.contains('is-assistant-bottom')) {
-      const dockRect = assistant.getBoundingClientRect();
-      const preview = document.querySelector('[data-native-preview-prompt]');
-      const previewRect = preview ? preview.getBoundingClientRect() : null;
-      const previewInDock = previewRect
-        && previewRect.width > 1
-        && previewRect.top >= dockRect.top - tolerance
-        && previewRect.bottom <= dockRect.bottom + tolerance;
-      if (!previewInDock) {
-        issues.push(`${auditLabel}: prompt preview control is not visible in the dock`);
-      }
-      const beat = document.querySelector('[data-native-beat-input]');
-      if (beat && isVisible(beat)) {
-        const beatRect = beat.getBoundingClientRect();
-        const minComposer = dockRect.height >= 320 ? 112 : 44;
-        if (beatRect.height + tolerance < minComposer) {
-          issues.push(`${auditLabel}: continuation composer height ${Math.round(beatRect.height)}px < ${minComposer}px`);
-        }
-        if (beatRect.width + 80 < dockRect.width) {
-          issues.push(`${auditLabel}: continuation composer width ${Math.round(beatRect.width)}px should use the dock`);
-        }
-      }
-      const settings = document.querySelector('[data-native-writer-settings-dialog]');
-      if (settings) {
-        const closedHeight = assistant.getBoundingClientRect().height;
-        if (typeof settings.showModal === 'function') settings.showModal();
-        else settings.open = true;
-        const openHeight = assistant.getBoundingClientRect().height;
-        if (Math.abs(openHeight - closedHeight) > tolerance) {
-          issues.push(`${auditLabel}: opening writer settings changed dock height`);
-        }
-        if (typeof settings.close === 'function') settings.close();
-        else settings.open = false;
-      }
-    }
-
     return issues;
-  }, label);
+  }, { auditLabel: label, focusMode: focus });
 }
 
 async function auditFocusModeViewport(page, label) {
-  return page.evaluate((auditLabel) => {
-    const issues = [];
-    const writer = document.querySelector('[data-native-writer]');
-    const editor = document.querySelector('.desktop-native-editor');
-    const textarea = document.querySelector('[data-native-scene-editor]');
-    const outline = document.querySelector('.desktop-native-outline');
-    const assistant = document.querySelector('.desktop-native-assistant');
-    if (!writer || !editor || !textarea) {
-      issues.push(`${auditLabel}: missing writer, editor, or textarea`);
-      return issues;
-    }
-    if (!writer.classList.contains('is-focus-mode')) {
-      issues.push(`${auditLabel}: writer is not in focus mode`);
-    }
-
-    const writerStyle = window.getComputedStyle(writer);
-    const columnTracks = writerStyle.gridTemplateColumns.trim().split(/\s+/).filter(Boolean);
-    if (columnTracks.length !== 1) {
-      issues.push(`${auditLabel}: focus mode kept ${columnTracks.length} grid columns (${writerStyle.gridTemplateColumns})`);
-    }
-    const rowTracks = writerStyle.gridTemplateRows.trim().split(/\s+/).filter(Boolean);
-    if (rowTracks.length !== 1) {
-      issues.push(`${auditLabel}: focus mode kept ${rowTracks.length} grid rows (${writerStyle.gridTemplateRows})`);
-    }
-
-    const writerRect = writer.getBoundingClientRect();
-    const editorRect = editor.getBoundingClientRect();
-    const textareaRect = textarea.getBoundingClientRect();
-    if (editorRect.width + 2 < writerRect.width * 0.85) {
-      issues.push(`${auditLabel}: editor width ${Math.round(editorRect.width)}px is stuck in a leftover column of writer ${Math.round(writerRect.width)}px`);
-    }
-    if (editorRect.height + 2 < writerRect.height * 0.85) {
-      issues.push(`${auditLabel}: editor height ${Math.round(editorRect.height)}px does not fill writer ${Math.round(writerRect.height)}px`);
-    }
-
-    const outlineStyle = outline ? window.getComputedStyle(outline) : null;
-    const assistantStyle = assistant ? window.getComputedStyle(assistant) : null;
-    if (outlineStyle && outlineStyle.display !== 'none') {
-      issues.push(`${auditLabel}: outline is still visible in focus mode`);
-    }
-    if (assistantStyle && assistantStyle.display !== 'none') {
-      issues.push(`${auditLabel}: assistant is still visible in focus mode`);
-    }
-
-    const minTextareaWidth = window.innerWidth >= 1800 ? 700 : 520;
-    if (textareaRect.width + 2 < minTextareaWidth) {
-      issues.push(`${auditLabel}: textarea width ${Math.round(textareaRect.width)}px < ${minTextareaWidth}px`);
-    }
-    const textareaFloor = { 720: 360, 768: 400, 1061: 560, 1080: 640, 1440: 860 }[window.innerHeight];
-    if (textareaFloor && textareaRect.height + 2 < textareaFloor) {
-      issues.push(`${auditLabel}: textarea height ${Math.round(textareaRect.height)}px < ${textareaFloor}px`);
-    }
-
-    const textareaStyle = window.getComputedStyle(textarea);
-    const padLeft = Number.parseFloat(textareaStyle.paddingLeft) || 0;
-    const padRight = Number.parseFloat(textareaStyle.paddingRight) || 0;
-    if (padLeft + padRight > textareaRect.width * 0.45) {
-      issues.push(`${auditLabel}: textarea padding ${Math.round(padLeft + padRight)}px crushes ${Math.round(textareaRect.width)}px paper`);
-    }
-
-    const doc = document.documentElement;
-    if (doc.scrollWidth > window.innerWidth + 2) {
-      issues.push(`${auditLabel}: horizontal overflow ${doc.scrollWidth}px > ${window.innerWidth}px`);
-    }
-
-    return issues;
-  }, label);
+  return auditCurrentViewport(page, label, true);
 }
 
 (async () => {
@@ -325,10 +126,16 @@ async function auditFocusModeViewport(page, label) {
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: viewports[0] });
     await openWriterProject(page, servers.appUrl);
+    await page.locator('[data-native-desk-appearance-toggle]').click();
+    await page.locator('[data-native-desk-theme]').selectOption('global');
+    await page.locator('[data-native-desk-appearance-close]').click();
+    const beforeSettings = await page.locator('[data-native-scene-editor]').boundingBox();
+    await openGenerationAdvanced(page);
+    assert.deepStrictEqual(await page.locator('[data-native-scene-editor]').boundingBox(), beforeSettings, 'settings must preserve manuscript geometry');
+    await closeGenerationAdvanced(page);
 
     const allIssues = [];
-    for (const placement of ['bottom', 'right']) {
-      await setAssistantPlacement(page, placement);
+    {
       for (const theme of themes) {
         await page.evaluate((nextTheme) => {
           if (typeof applyDesktopTheme === 'function') applyDesktopTheme(nextTheme);
@@ -342,7 +149,7 @@ async function auditFocusModeViewport(page, label) {
         for (const viewport of themeViewports) {
           await page.setViewportSize(viewport);
           await page.waitForTimeout(150);
-          const label = `${theme}-${placement}-${viewport.width}x${viewport.height}`;
+          const label = `${theme}-desk-${viewport.width}x${viewport.height}`;
           const screenshotPath = path.join(reportDir, `writer-${label}.png`);
           await page.screenshot({ path: screenshotPath, fullPage: false });
           allIssues.push(...await auditCurrentViewport(page, label));
@@ -357,8 +164,7 @@ async function auditFocusModeViewport(page, label) {
       { theme: 'mist-library', viewport: { width: 1280, height: 720 } },
       { theme: 'mist-library', viewport: { width: 1920, height: 1080 } }
     ];
-    for (const placement of ['bottom', 'right']) {
-      await setAssistantPlacement(page, placement);
+    {
       for (const focusCase of focusCases) {
         await page.evaluate((nextTheme) => {
           if (typeof applyDesktopTheme === 'function') applyDesktopTheme(nextTheme);
@@ -372,7 +178,7 @@ async function auditFocusModeViewport(page, label) {
         if (!alreadyFocus) await page.click('[data-native-focus-mode]');
         await page.waitForFunction(() => document.querySelector('[data-native-writer]').classList.contains('is-focus-mode'));
         await page.waitForTimeout(150);
-        const label = `focus-${focusCase.theme}-${placement}-${focusCase.viewport.width}x${focusCase.viewport.height}`;
+        const label = `focus-${focusCase.theme}-desk-${focusCase.viewport.width}x${focusCase.viewport.height}`;
         await page.screenshot({ path: path.join(reportDir, `writer-${label}.png`), fullPage: false });
         allIssues.push(...await auditFocusModeViewport(page, label));
         await page.click('[data-native-focus-mode]');
@@ -384,7 +190,8 @@ async function auditFocusModeViewport(page, label) {
     console.log(`Writer layout audit passed. Screenshots saved to ${path.relative(projectRoot, reportDir)}`);
   } finally {
     if (browser) await browser.close();
-    if (servers && typeof servers.close === 'function') servers.close();
+    if (servers && typeof servers.close === 'function') await servers.close();
+    await fs.rm(dataRoot, { recursive: true, force: true });
   }
 })().catch((error) => {
   console.error(error.stack || error.message || error);

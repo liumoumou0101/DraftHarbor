@@ -23,11 +23,21 @@ async function fakeProvider() {
         if (!plan) { response.writeHead(500); response.end('Unexpected generation request'); return; }
         const body = JSON.parse(raw);
         requests.push(body);
+        if (plan.error) {
+            response.writeHead(400, { 'Content-Type': 'application/json' });
+            response.end(JSON.stringify({ error: { message: plan.error, type: 'invalid_request_error' } }));
+            plan.begin(body);
+            return;
+        }
         response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
         response.flushHeaders();
         const send = (content, finishReason = null) => response.write(`data: ${JSON.stringify({
             id: `desk-test-${requests.length}`, object: 'chat.completion.chunk',
             choices: [{ index: 0, delta: content ? { content } : {}, finish_reason: finishReason }]
+        })}\n\n`);
+        if (plan.reasoning) response.write(`data: ${JSON.stringify({
+            id: `desk-test-${requests.length}`, object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta: { reasoning_content: plan.reasoning }, finish_reason: null }]
         })}\n\n`);
         const split = Math.max(1, Math.floor(plan.text.length / 2));
         send(plan.text.slice(0, split));
@@ -43,8 +53,8 @@ async function fakeProvider() {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     return {
         endpoint: `http://127.0.0.1:${server.address().port}/v1/chat/completions`, requests,
-        enqueue(text, hold = false) {
-            const plan = { text, hold, finish: () => {} };
+        enqueue(text, hold = false, options = {}) {
+            const plan = { text, hold, finish: () => {}, ...options };
             plan.started = new Promise(resolve => { plan.begin = resolve; });
             plans.push(plan);
             return plan;
@@ -86,11 +96,12 @@ async function assertCandidateActions(page) {
         assert.strictEqual(await action.isEnabled(), true, `${selector} is enabled after a complete candidate`);
         const rect = await action.boundingBox();
         assert.ok(rect && rect.width >= 44 && rect.height >= 44, `${selector} has a minimum 44px target; got ${JSON.stringify(rect)}`);
+        assert.ok(await action.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 15), `${selector} uses readable action text`);
         await action.click({ trial: true });
     }
 }
 
-async function assertManuscriptViewport(page) {
+async function manuscriptGeometry(page) {
     const geometry = await page.evaluate(() => {
         const editor = document.querySelector('[data-native-scene-editor]');
         const rectOf = element => {
@@ -112,60 +123,92 @@ async function assertManuscriptViewport(page) {
             dock: rectOf(document.querySelector('[data-native-desk-dock]')),
             footer: rectOf(document.querySelector('[data-native-paper-footer]')), window: [innerWidth, innerHeight] };
     });
-    assert.ok(geometry.viewport.height >= 120, `candidate must leave at least 120px of visible manuscript: ${JSON.stringify(geometry)}`);
+    return geometry;
+}
+
+async function assertManuscriptViewport(page, baseline) {
+    const geometry = await manuscriptGeometry(page);
+    assert.ok(geometry.viewport.height >= 300, `the desk must leave at least 300px of visible manuscript: ${JSON.stringify(geometry)}`);
+    if (baseline) {
+        assert.ok(Math.abs(geometry.viewport.height - baseline.viewport.height) <= 1,
+            `candidate and requirement edits cannot shrink the prose viewport: ${JSON.stringify({ before: baseline, after: geometry })}`);
+    }
     const overlaps = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1
         && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top) + 1;
     assert.strictEqual(overlaps(geometry.viewport, geometry.candidate), false, `candidate cannot cover the manuscript: ${JSON.stringify(geometry)}`);
     assert.strictEqual(overlaps(geometry.viewport, geometry.footer), false, `footer cannot cover the manuscript: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.candidate.left >= geometry.editor.right - 1, `candidate remains beside the manuscript: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.candidate.right <= geometry.window[0] + 1, 'candidate remains within the window');
 }
 
-async function assertCandidateLayout(page, inputSelector, expandDetails = false) {
-    const toggle = page.locator('[data-native-desk-composer-toggle]');
-    assert.strictEqual(await toggle.isVisible(), true, 'a pending result exposes the composer adjustment control');
-    assert.strictEqual(await toggle.getAttribute('aria-expanded'), 'false', 'candidate results initially collapse the composer');
-    assert.strictEqual(await page.locator(inputSelector).isVisible(), false, 'collapsed composer reserves space for manuscript and candidate');
-    await assertManuscriptViewport(page);
-    await toggle.click();
-    assert.strictEqual(await toggle.getAttribute('aria-expanded'), 'true');
+const viewports = [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 2560, height: 1440 }];
+
+async function captureProseBaselines(page) {
+    const baselines = new Map();
+    for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        baselines.set(viewport.width, await manuscriptGeometry(page));
+    }
+    await page.setViewportSize(viewports[0]);
+    return baselines;
+}
+
+async function assertCandidateLayout(page, inputSelector, baselines, expandDetails = false) {
     const input = page.locator(inputSelector);
-    assert.strictEqual(await input.isVisible(), true, 'adjustment restores the actual composer input');
-    assert.strictEqual(await input.isEditable(), true);
-    const edited = `${await input.inputValue()} 下次生成保留这个要求。`;
-    await input.fill(edited);
-    assert.strictEqual(await input.inputValue(), edited);
+    assert.strictEqual(await page.locator('[data-native-generation-output]').evaluate(el => !!el.closest('[data-native-desk-result-host]')), true,
+        'the actual candidate output belongs to the right-side host');
+    for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        assert.strictEqual(await input.isVisible(), true, 'pending candidate keeps the actual requirements visible');
+        assert.strictEqual(await input.isEditable(), true, 'pending candidate keeps the actual requirements editable');
+        const rect = await input.boundingBox();
+        assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= viewport.height + 1, `requirements remain inside the window: ${JSON.stringify(rect)}`);
+        await assertManuscriptViewport(page, baselines.get(viewport.width));
+        await assertCandidateActions(page);
+    }
+    await page.setViewportSize(viewports[0]);
+    const previous = await input.inputValue();
+    await input.fill(`${previous}\n让结尾留一点余韵。`);
+    await assertManuscriptViewport(page, baselines.get(1280));
+    await input.fill(previous);
     if (expandDetails) {
         const regenerate = page.locator('[data-native-rewrite-regenerate]');
         const presets = page.locator('.writer-desk-rewrite-details');
-        await regenerate.locator(':scope > summary').click();
         await presets.locator(':scope > summary').click();
+        await regenerate.locator(':scope > summary').click();
         assert.strictEqual(await regenerate.evaluate(el => el.open), true);
         assert.strictEqual(await presets.evaluate(el => el.open), true);
-        await assertManuscriptViewport(page);
-        await assertCandidateActions(page);
+        await assertManuscriptViewport(page, baselines.get(1280));
         assert.strictEqual(await input.isEditable(), true);
-        await input.fill(`${edited} 展开高级设置后仍可编辑。`);
-        assert.strictEqual(await input.inputValue(), `${edited} 展开高级设置后仍可编辑。`);
         const resultScrolls = await page.locator('[data-native-generation-result]').evaluate(el => el.scrollHeight > el.clientHeight);
         assert.strictEqual(resultScrolls, true, 'the long candidate scrolls within its bounded preview');
         await regenerate.locator(':scope > summary').click();
         await presets.locator(':scope > summary').click();
     }
-    await toggle.click();
-    assert.strictEqual(await toggle.getAttribute('aria-expanded'), 'false');
-    assert.strictEqual(await input.isVisible(), false);
 }
 
 async function assertComposerRestored(page, inputSelector) {
-    assert.strictEqual(await page.locator('[data-native-desk-composer-toggle]').isVisible(), false, 'resolving a candidate removes its adjustment toggle');
-    assert.strictEqual(await page.locator(inputSelector).isVisible(), true, 'resolving a candidate restores the composer');
+    assert.strictEqual(await page.locator(inputSelector).isVisible(), true, 'the composer stays visible after resolving a candidate');
     assert.strictEqual(await page.locator(inputSelector).isEditable(), true);
+}
+
+function promptText(request) { return request.messages.map(message => message.content).join('\n'); }
+
+async function assertUndoAction(page) {
+    const action = page.locator('[data-native-desk-undo-acceptance]');
+    assert.strictEqual(await action.isEnabled(), true, 'a completed acceptance offers undo');
+    const rect = await action.boundingBox();
+    assert.ok(rect && rect.width >= 44 && rect.height >= 44, `acceptance undo has a minimum 44px target: ${JSON.stringify(rect)}`);
+    assert.ok(await action.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 15), 'acceptance undo uses readable text');
+    await action.click();
 }
 
 (async () => {
     const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'draftharbor-desk-generation-'));
     let servers, browser, provider, page;
     const errors = [], unexpectedHosts = [];
-    const original = '门外的脚步声停了。她把信放在桌上。\n\n雨水漫过石阶。';
+    const original = '门外的脚步声停了。她把信放在桌上。\n\n'
+        + '雨水漫过石阶。窗格映着街上的灯，她听见远处船笛渐渐沉下去。\n\n'.repeat(45);
     const otherScene = '远处的灯塔亮了。船仍停在港湾。';
     try {
         provider = await fakeProvider();
@@ -198,56 +241,108 @@ async function assertComposerRestored(page, inputSelector) {
         assert.strictEqual(await page.locator('[data-native-writer]').evaluate(el => el.classList.contains('is-literary-desk')), true);
         assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original);
 
+        const writeBaselines = await captureProseBaselines(page);
         const continuation = '门被缓缓推开。';
         const first = provider.enqueue(continuation, true);
         await page.locator('[data-native-desk-mode="write"]').click();
         await page.fill('[data-native-beat-input]', '继续写门后的来客。');
+        const readingPosition = await page.locator('[data-native-scene-editor]').evaluate(editor => {
+            editor.scrollTop = 200;
+            return editor.scrollTop;
+        });
+        assert.ok(readingPosition > 0, 'the fixture exercises a scrolled manuscript');
         await page.click('[data-native-generate]');
         await page.waitForFunction(() => nativeEditorState.generation.inProgress && nativeEditorState.generation.text.length > 0);
         await waitProviderRequest(first);
         assert.strictEqual(await page.locator('[data-native-scene-editor]').evaluate(el => el.readOnly), true, 'streaming locks manuscript edits');
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'continuation streaming does not write into the manuscript');
+        assert.strictEqual(await page.locator('[data-native-scene-editor]').evaluate(editor => editor.scrollTop), readingPosition, 'generation preserves the current prose reading position');
         assert.strictEqual(await page.locator('[data-native-revision-layer]').isVisible(), false, 'continuation has no original replacement highlight');
         first.finish();
         await waitCandidate(page, continuation);
-        const continued = `${original}\n\n${continuation}`;
-        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), continued, 'real continuation streams into the manuscript');
+        assert.strictEqual(await page.locator('[data-native-scene-editor]').evaluate(editor => editor.scrollTop), readingPosition, 'showing the completed candidate preserves prose reading position');
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'continuation remains a candidate until acceptance');
+        await assertCandidateLayout(page, '[data-native-beat-input]', writeBaselines);
+        await page.click('[data-native-focus-mode]');
+        assert.strictEqual(await page.locator('[data-native-beat-input]').isVisible(), true, 'focus mode keeps requirements visible');
+        assert.strictEqual(await page.locator('[data-native-desk-appearance-toggle]').isVisible(), true, 'appearance remains reachable in focus mode');
         await assertCandidateActions(page);
-        await assertCandidateLayout(page, '[data-native-beat-input]');
-        await page.setViewportSize({ width: 1280, height: 720 });
-        await assertCandidateActions(page);
-        await assertCandidateLayout(page, '[data-native-beat-input]');
+        await assertManuscriptViewport(page);
+        await page.click('[data-native-desk-focus-exit]');
+        await page.locator('[data-native-desk-tool]').selectOption('history');
+        assert.strictEqual(await page.locator('[data-native-beat-input]').isVisible(), true, 'inspecting a tool keeps requirements visible');
+        await page.click('[data-native-desk-show-candidate]');
+        assert.strictEqual(await page.locator('[data-native-generation-output]').isVisible(), true, 'the tool sidebar can return to the pending candidate');
+
+        const refreshedInstruction = '改为只写门后的雨声，不让来客现身。';
+        await page.fill('[data-native-beat-input]', refreshedInstruction);
+        const refreshed = provider.enqueue('门缝里只有雨声。');
+        await page.click('[data-native-generate]');
+        const refreshedRequest = await waitProviderRequest(refreshed);
+        await waitCandidate(page, '门缝里只有雨声。');
+        assert.ok(promptText(refreshedRequest).includes(refreshedInstruction), 'edited continuation requirements reach the next real request');
+        assert.ok(!promptText(refreshedRequest).includes(continuation), 'the previous candidate is excluded from continuation context');
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original);
+
+        await page.fill('[data-native-beat-input]', '这次编辑不能改变同条件再试。');
+        const retryContinuation = '门始终没有打开，雨声渐密。';
+        const retry = provider.enqueue(retryContinuation);
+        await page.click('[data-native-retry-generation]');
+        const retryRequest = await waitProviderRequest(retry);
+        await waitCandidate(page, retryContinuation);
+        assert.deepStrictEqual(retryRequest, refreshedRequest, 'same-condition retry freezes the complete original request despite later input edits');
+        const failed = provider.enqueue('', false, { error: '本地测试拒绝这次新要求' });
+        await page.fill('[data-native-beat-input]', '这次失败应保留上次候选。');
+        await page.click('[data-native-generate]'); await waitProviderRequest(failed);
+        await waitCandidate(page, retryContinuation);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'failed continuation replacement never changes original prose');
+        await page.click('[data-native-save-scene]');
+        await page.waitForFunction(() => !nativeEditorState.dirty && !nativeEditorState.isSaving);
+        const pendingSave = await fetch(`${servers.appUrl}/api/get-project?projectId=desk-generation`).then(response => response.json());
+        assert.strictEqual(pendingSave.project.sceneContents['scene-1'], original, 'saving a pending candidate saves only original prose');
+
         await page.click('[data-native-accept-generation]');
         await page.waitForFunction(() => !nativeEditorState.generation.text);
-        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), continued, 'keep commits the inline continuation');
+        const continued = `${original}\n\n${retryContinuation}`;
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), continued, 'acceptance inserts continuation at the captured original position');
         await assertComposerRestored(page, '[data-native-beat-input]');
         await page.click('[data-native-save-scene]');
         await page.waitForFunction(() => !nativeEditorState.dirty && !nativeEditorState.isSaving);
         const saved = await fetch(`${servers.appUrl}/api/get-project?projectId=desk-generation`).then(response => response.json());
         assert.strictEqual(saved.project.sceneContents['scene-1'], continued, 'accepted continuation persists through the real project save service');
-        assert.ok(saved.project.promptHistory.some(record => record.resultText === continuation));
+        assert.ok(saved.project.promptHistory.some(record => record.resultText === retryContinuation));
+        await assertUndoAction(page);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'acceptance undo restores the exact original continuation draft');
 
         const second = provider.enqueue('这段续写随后撤回。');
         await page.click('[data-native-generate]'); await waitProviderRequest(second);
         await waitCandidate(page, '这段续写随后撤回。');
         await page.click('[data-native-discard-generation]');
-        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), continued, 'undo restores the pre-generation manuscript');
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'discarding a candidate leaves the original manuscript intact');
         await assertComposerRestored(page, '[data-native-beat-input]');
 
         const selected = '她把信放在桌上。';
-        const start = continued.indexOf(selected), end = start + selected.length;
+        const start = original.indexOf(selected), end = start + selected.length;
         await selectRange(page, start, end);
         await page.locator('[data-native-desk-mode="revise"]').click();
         await page.fill('[data-native-rewrite-instruction]', '保留动作，使语气更克制。');
+        await page.locator('[data-native-rewrite-instruction]').evaluate(input => {
+            input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+            input.value += '保持含蓄。';
+            input.dispatchEvent(new InputEvent('input', { bubbles: true, data: '保持含蓄。', inputType: 'insertCompositionText', isComposing: true }));
+            input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '保持含蓄。' }));
+        });
+        const rewriteBaselines = await captureProseBaselines(page);
         assert.strictEqual(await page.locator('[data-native-revision-excerpt]').textContent(), selected);
         assert.strictEqual(await page.locator('[data-native-revision-mark]').textContent(), selected);
-        assert.strictEqual(await page.locator('[data-native-revision-layer]').isVisible(), true, 'highlight persists while the revision composer has focus');
+        assert.strictEqual(await page.locator('[data-native-revision-layer]').isVisible(), true, 'highlight persists while the revision composer has focus and receives composition input');
         const rewriteText = '她将信压在杯底。门外的人迟迟没有开口，只有雨声填满了空荡的走廊。'.repeat(30);
         assert.ok(rewriteText.length >= 800, 'exercise a long revision candidate');
         const rewrite = provider.enqueue(rewriteText, true);
         await page.click('[data-native-start-rewrite]');
         await page.waitForFunction(() => nativeEditorState.generation.inProgress && nativeEditorState.generation.text.length > 0);
         await waitProviderRequest(rewrite);
-        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), continued, 'revision streams remain a candidate without changing original prose');
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'revision streams remain a candidate without changing original prose');
         assert.strictEqual(await page.locator('[data-native-revision-mark]').textContent(), selected);
         rewrite.finish(); await waitCandidate(page, rewriteText);
         await selectRange(page, 0, 3);
@@ -255,23 +350,78 @@ async function assertComposerRestored(page, inputSelector) {
         await page.click('[data-native-revision-locate]');
         assert.deepStrictEqual(await page.locator('[data-native-scene-editor]').evaluate(el => [el.selectionStart, el.selectionEnd]), [start, end]);
         assert.strictEqual(await page.locator('[data-native-revision-reselect]').isDisabled(), true);
-        await assertCandidateActions(page);
-        await assertCandidateLayout(page, '[data-native-rewrite-instruction]', true);
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await assertCandidateLayout(page, '[data-native-rewrite-instruction]');
+        await assertCandidateLayout(page, '[data-native-rewrite-instruction]', rewriteBaselines, true);
+        const newRewriteInstruction = '保留原来的信和桌子，改成犹豫的动作。';
+        await page.fill('[data-native-rewrite-instruction]', newRewriteInstruction);
+        const rewriteRefresh = provider.enqueue('她的手在信上停了片刻。');
+        await page.click('[data-native-start-rewrite]');
+        const rewriteRefreshRequest = await waitProviderRequest(rewriteRefresh);
+        await waitCandidate(page, '她的手在信上停了片刻。');
+        assert.ok(promptText(rewriteRefreshRequest).includes(newRewriteInstruction), 'edited rewrite requirements reach the next real request');
+        assert.ok(promptText(rewriteRefreshRequest).includes(selected), 'editing requirements retains the captured original replacement target');
+        assert.ok(!promptText(rewriteRefreshRequest).includes(rewriteText), 'previous rewrite candidates do not contaminate the original target');
+        assert.strictEqual(await page.locator('[data-native-revision-mark]').textContent(), selected);
+        await page.fill('[data-native-rewrite-instruction]', '同条件再试不使用这行新要求。');
+        const finalRewrite = '她迟疑着，把信放回桌上。';
+        const rewriteRetry = provider.enqueue(finalRewrite);
+        await page.click('[data-native-retry-generation]');
+        const rewriteRetryRequest = await waitProviderRequest(rewriteRetry);
+        await waitCandidate(page, finalRewrite);
+        assert.deepStrictEqual(rewriteRetryRequest, rewriteRefreshRequest, 'rewrite same-condition retry freezes original requirements and target');
+        const rewriteFailure = provider.enqueue('', false, { error: '本地测试拒绝这次修订要求' });
+        await page.click('[data-native-start-rewrite]'); await waitProviderRequest(rewriteFailure);
+        await waitCandidate(page, finalRewrite);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'failed rewrite replacement preserves manuscript and last candidate');
         await page.click('[data-native-accept-generation]');
-        const rewritten = continued.slice(0, start) + rewriteText + continued.slice(end);
+        const rewritten = original.slice(0, start) + finalRewrite + original.slice(end);
         assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), rewritten);
         assert.strictEqual(await page.locator('[data-native-revision-layer]').isVisible(), false, 'accepted replacement is not left marked as original text');
         await assertComposerRestored(page, '[data-native-rewrite-instruction]');
+        await assertUndoAction(page);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), original, 'rewrite acceptance undo restores the exact replaced range');
+
+        await selectRange(page, start, end);
+        const guarded = provider.enqueue('她把信收了起来。');
+        await page.click('[data-native-start-rewrite]'); await waitProviderRequest(guarded);
+        await waitCandidate(page, '她把信收了起来。');
+        await page.click('[data-native-accept-generation]');
+        const manualDraft = `${await page.inputValue('[data-native-scene-editor]')}\n这是采纳之后手写的新内容。`;
+        await page.fill('[data-native-scene-editor]', manualDraft);
+        assert.strictEqual(await page.locator('[data-native-desk-undo-acceptance]').isDisabled(), true, 'subsequent manual edits disable stale acceptance undo');
+        assert.match(await page.locator('[data-native-desk-undo-acceptance]').getAttribute('title'), /正文.*修改/, 'disabled undo explains that subsequent prose edits prevent restoration');
+        assert.strictEqual(await page.evaluate(() => window.undoNativeGenerationAcceptance().ok), false);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), manualDraft, 'stale undo cannot overwrite later handwritten prose');
+
+        await page.fill('[data-native-scene-editor]', original);
+        await selectRange(page, start, end);
+        const sceneUndo = provider.enqueue(finalRewrite);
+        await page.click('[data-native-start-rewrite]'); await waitProviderRequest(sceneUndo);
+        await waitCandidate(page, finalRewrite);
+        await page.click('[data-native-accept-generation]');
+        await page.click('[data-native-scene-id="scene-2"]');
+        assert.strictEqual(await page.locator('[data-native-desk-undo-acceptance]').isDisabled(), true, 'another scene cannot undo an acceptance from this scene');
+        assert.match(await page.locator('[data-native-desk-undo-acceptance]').getAttribute('title'), /场景/, 'disabled undo explains the scene mismatch');
+        assert.strictEqual(await page.evaluate(() => window.undoNativeGenerationAcceptance().ok), false);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), otherScene, 'acceptance undo does not overwrite another scene');
+        await page.click('[data-native-scene-id="scene-1"]');
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), rewritten);
 
         const rangeEnd = rewritten.indexOf('\n\n');
         await selectRange(page, 0, rangeEnd);
-        await page.locator('[data-native-rewrite-regenerate] > summary').click();
+        await page.locator('[data-native-scene-editor]').press('Shift+F10');
+        await page.locator('[data-native-context-action="regenerate-selection"]').click();
+        await page.waitForFunction(() => {
+            const input = document.querySelector('[data-native-regenerate-instruction]');
+            return document.activeElement === input && input.getClientRects().length > 0;
+        }, null, { timeout: 3000 });
+        assert.strictEqual(await page.locator('.writer-desk-rewrite-details').evaluate(el => el.open), true,
+            'the context-menu route opens the outer advanced panel after the originating click');
+        assert.strictEqual(await page.locator('[data-native-rewrite-regenerate]').evaluate(el => el.open), true);
         await page.fill('[data-native-regenerate-instruction]', '保留门前的来客和信件，重新安排整段节奏。');
         const regenerate = provider.enqueue('来客没有敲门。她先把信收进抽屉。');
         await page.click('[data-native-regenerate-selection]'); await waitProviderRequest(regenerate);
         await waitCandidate(page, '来客没有敲门。她先把信收进抽屉。');
+        await page.locator('.writer-desk-rewrite-details > summary').click();
         assert.strictEqual(await page.locator('[data-native-revision-mark]').textContent(), rewritten.slice(0, rangeEnd));
         assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), rewritten);
         await page.click('[data-native-scene-id="scene-2"]');
@@ -288,14 +438,25 @@ async function assertComposerRestored(page, inputSelector) {
         assert.strictEqual(await page.locator('[data-native-revision-layer]').isVisible(), false);
         await assertComposerRestored(page, '[data-native-rewrite-instruction]');
 
-        assert.strictEqual(provider.requests.length, 4);
+        await page.locator('[data-native-desk-mode="write"]').click();
+        const stopped = provider.enqueue('这段未完成的续写不能改变正文。', true, { reasoning: '先核对来客与信件的连续性。' });
+        await page.click('[data-native-generate]'); await waitProviderRequest(stopped);
+        await page.waitForFunction(() => nativeEditorState.generation.inProgress && nativeEditorState.generation.reasoning.length > 0);
+        await page.click('[data-native-reasoning-toggle]');
+        assert.ok((await page.locator('[data-native-reasoning-text]').textContent()).includes('先核对来客与信件的连续性'));
+        await page.click('[data-native-stop-generation]');
+        await page.waitForFunction(() => !nativeEditorState.generation.inProgress);
+        assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), rewritten, 'stopping a stream leaves the original prose intact');
+        await page.click('[data-native-discard-generation]');
+
+        assert.strictEqual(provider.requests.length, 13);
         assert.ok(provider.requests.every(request => request.model === 'desk-local-fixture' && request.stream === true));
         assert.ok(provider.requests[0].messages.some(message => message.content.includes('继续写门后的来客')));
-        assert.ok(provider.requests[2].messages.some(message => message.content.includes(selected) && message.content.includes('需要改写的文本')));
-        assert.ok(provider.requests[3].messages.some(message => message.content.includes('保留门前的来客和信件')));
+        assert.ok(provider.requests[5].messages.some(message => message.content.includes(selected) && message.content.includes('需要改写的文本')));
+        assert.ok(provider.requests[11].messages.some(message => message.content.includes('保留门前的来客和信件')));
         assert.deepStrictEqual(errors, [], 'complete desk generation lifecycle has no renderer exceptions');
         assert.deepStrictEqual(unexpectedHosts, [], 'test never contacts a remote host');
-        console.log('Writer desk generation E2E passed (local SSE provider, keep/undo/save, revision targets, scene guards, 44px actions, >=120px clear manuscript viewport and composer recovery at 1440 and 1280).');
+        console.log('Writer desk generation E2E passed (local SSE requests, edited requirements/frozen retry, candidate-only prose, failure retention, acceptance undo/manual and scene guards, reasoning/stop, 44px actions and stable >=300px prose at 1280/1440/2560).');
     } catch (error) {
         if (page) {
             const status = await page.evaluate(() => ({ save: document.querySelector('[data-native-save-status]')?.textContent,

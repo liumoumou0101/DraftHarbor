@@ -52,7 +52,7 @@ function fixture(base = '甲段。乙段。丙段。', start = 3, end = 6) {
         resetNativeGenerationStreamFlags(g) { g.reasoning = ''; g.errorMessage = ''; g.interruptReason = ''; g.finishReason = ''; },
         renderNativeGeneration() {}, renderNativeEditor() {}
     });
-    for (const file of ['writer-prompts.js', 'writer-generation.js']) vm.runInContext(fs.readFileSync(path.join(shell, file), 'utf8'), c);
+    for (const file of ['writer-prompts.js', 'writer-generation.js', 'writer-generation-acceptance.js']) vm.runInContext(fs.readFileSync(path.join(shell, file), 'utf8'), c);
     // Keep the real selection/generation operations; unrelated panel renders are outside this fixture.
     c.renderNativeRewrite = () => c.rememberNativeRewriteSelection();
     c.renderNativeEditor = () => { c.renderNativeRewrite(); c.renderNativeGeneration(); };

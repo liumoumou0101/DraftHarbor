@@ -2,9 +2,10 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-// Frozen pre-desk public control contract, captured from 0120d9087fb046bba95486989e9f7c5ecbeac65f.
-// These assertions detect removal/renaming and duplicate stateful inputs. They do
-// not prove CSS visibility, handler behavior, keyboard access, or API success.
+// Preserve the pre-desk writing capabilities captured from 0120d9087fb046bba95486989e9f7c5ecbeac65f.
+// The single desk deliberately replaces classic assistant placement, grouped tabs,
+// and repeated entry points. Real actions and authoritative fields remain required.
+// Runtime reachability, layout and API behavior are covered by the desk UI tests.
 const baselineControls = {
     "data-reader-source-return": 1,
     "data-reader-source-dismiss": 1,
@@ -23,12 +24,11 @@ const baselineControls = {
     "data-native-read-aloud": 1,
     "data-native-stop-reading": 1,
     "data-native-toggle-specials": 1,
-    "data-native-format-manuscript": 2,
+    "data-native-format-manuscript": 1,
     "data-native-toggle-typography": 1,
-    "data-native-style-guard": 3,
+    "data-native-style-guard": 1,
     "data-native-toggle-outline": 1,
     "data-native-toggle-assistant": 1,
-    "data-native-assistant-placement": 1,
     "data-native-send-to-workshop": 1,
     "data-native-save-to-compendium": 1,
     "data-native-copy-unsaved-draft": 1,
@@ -68,20 +68,6 @@ const baselineControls = {
     "data-native-accept-generation": 1,
     "data-native-retry-generation": 1,
     "data-native-discard-generation": 1,
-    "data-native-assistant-group=writing": 1,
-    "data-native-assistant-group=context": 1,
-    "data-native-assistant-group=document": 1,
-    "data-native-panel-tab=generate": 1,
-    "data-native-panel-group=writing": 3,
-    "data-native-panel-tab=rewrite": 1,
-    "data-native-panel-tab=history": 1,
-    "data-native-panel-tab=characters": 1,
-    "data-native-panel-group=context": 2,
-    "data-native-panel-tab=context": 1,
-    "data-native-panel-tab=metadata": 1,
-    "data-native-panel-group=document": 3,
-    "data-native-panel-tab=structure": 1,
-    "data-native-panel-tab=search": 1,
     "data-native-gen-task=continue": 1,
     "data-native-gen-task=beat": 1,
     "data-native-gen-task=summary": 1,
@@ -90,11 +76,11 @@ const baselineControls = {
     "data-native-copilot-suggestion=提高这一场的紧张感，让人物目标、阻碍和风险更清楚。": 1,
     "data-native-copilot-suggestion=检查当前场景是否贴合前文连续性，并续写一段自然过渡。": 1,
     "data-native-beat-input": 1,
-    "data-native-composer-model": 2,
-    "data-native-open-writer-settings": 4,
-    "data-native-thinking-toggle": 3,
+    "data-native-composer-model": 1,
+    "data-native-open-writer-settings": 1,
+    "data-native-thinking-toggle": 1,
     "data-native-length-hint": 1,
-    "data-native-preview-prompt": 2,
+    "data-native-preview-prompt": 1,
     "data-native-generate": 1,
     "data-native-cancel-generation": 1,
     "data-native-rewrite-task=polish": 1,
@@ -195,7 +181,12 @@ function controlCounts(source) {
 }
 const counts = controlCounts(html);
 const missing = Object.entries(baselineControls).filter(([identity, minimum]) => (counts.get(identity) || 0) < minimum);
-assert.deepStrictEqual(missing, [], 'Original writer controls must remain, including original task/action values and repeated access points');
+assert.deepStrictEqual(missing, [], 'Writing capabilities retain their action values and authoritative fields');
+
+for (const identity of ['data-native-desk-mode=write', 'data-native-desk-mode=conceive', 'data-native-desk-mode=revise',
+    'data-native-desk-tool', 'data-native-desk-theme', 'data-native-desk-show-candidate', 'data-native-desk-undo-acceptance']) {
+    assert.strictEqual(counts.get(identity), 1, identity + ' must have one desk control');
+}
 
 // A hidden duplicate editor or field can retain a selector but disconnect editing
 // from the element cached by nativeEditorElements; duplication is not migration.
@@ -218,5 +209,5 @@ const presetValues = [...presetSelect[1].matchAll(/<option\b[^>]*\bvalue="([^"]*
 for (const preset of ['balanced-polish', 'tighten', 'expand', 'show-dont-tell', 'dialogue-natural', 'character-voice', 'tension', 'pace-fast', 'continuity', 'literary', 'grammar-copyedit', 'custom']) {
     assert.ok(presetValues.includes(preset), 'Missing existing rewrite preset: ' + preset);
 }
-console.log('PASS static writer preservation: ' + Object.keys(baselineControls).length + ' baseline control identities, 8 panels, 12 rewrite presets, and unique stateful controls');
+console.log('PASS static writer preservation: ' + Object.keys(baselineControls).length + ' capability controls, 8 panels, 12 rewrite presets, and unique stateful controls');
 console.log('NOTE static coverage does not establish runtime reachability or functioning actions; run desk routing and writer behavior tests, then the migration acceptance checks.');

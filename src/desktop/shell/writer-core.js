@@ -89,7 +89,7 @@
     function editorFontStack() {
         const family = nativeEditorState.editorPrefs.fontFamily;
         if (family === 'serif') {
-            return '"SimSun", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif';
+            return '"Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif';
         }
         if (family === 'yahei') {
             return '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif';

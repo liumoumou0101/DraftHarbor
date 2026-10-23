@@ -92,6 +92,7 @@
         const details = elements.reasoning;
         const pre = elements.reasoningText;
         const useDock = !!(elements.writer && elements.dock
+            && !elements.writer.classList.contains('is-literary-desk')
             && !elements.writer.classList.contains('is-focus-mode')
             && !elements.writer.classList.contains('is-assistant-collapsed'));
         const host = useDock ? elements.dock : elements.inlineHost;
@@ -336,7 +337,7 @@
         if (elements.editorBody) elements.editorBody.classList.toggle('has-generation-output', showGenerationOutput);
         if (elements.generationOutput) {
             elements.generationOutput.hidden = !showGenerationOutput;
-            elements.generationOutput.classList.toggle('is-inline-confirmation', showGenerationOutput && !isPreviewTask && !generation.pendingEditorChanged);
+            elements.generationOutput.classList.toggle('is-inline-confirmation', false);
             elements.generationOutput.dataset.reasoningPhase = reasoningPhase;
         }
         const outputTitle = document.querySelector('[data-native-generation-output-title]');
@@ -372,39 +373,37 @@
         }
         if (elements.generationOutputStatus) {
             if (generation.pendingEditorChanged) {
-                elements.generationOutputStatus.textContent = '正文已修改，生成结果已单独保留。请复制结果，或关闭结果后重新生成。';
+                elements.generationOutputStatus.textContent = '正文已修改，候选仍可查看。请复制候选，或放弃候选后重新生成。';
             } else if (generation.inProgress) {
                 if (isSummaryTask && generation.summaryText) {
                     elements.generationOutputStatus.textContent = '正在整理摘要…';
                 } else if (generation.reasoning && !generation.text) {
                     elements.generationOutputStatus.textContent = '模型正在思考，可展开查看。';
-                } else if (generation.text && !isPreviewTask) {
-                    elements.generationOutputStatus.textContent = '正在正文中生成，确认后保留，撤回会恢复原文。';
                 } else if (generation.text) {
-                    elements.generationOutputStatus.textContent = '正在生成预览...';
+                    elements.generationOutputStatus.textContent = '正在生成候选，采纳后写入正文。';
                 } else if (thinkingActive) {
                     elements.generationOutputStatus.textContent = '等待模型返回内容…';
                 } else {
-                    elements.generationOutputStatus.textContent = '正在生成，完成后可保留、重试或撤回。';
+                    elements.generationOutputStatus.textContent = '正在生成候选，完成后可采纳、同条件再试或放弃。';
                 }
                 if (!isSummaryTask) elements.generationOutputStatus.textContent += ' 请先停止生成再编辑正文。';
             } else if (generation.finishReason === 'length') {
-                elements.generationOutputStatus.textContent = '输出达到额度或上下文上限，结果不完整。已保留收到的内容；请检查后决定保留或重试。';
+                elements.generationOutputStatus.textContent = '输出达到额度或上下文上限，候选可能不完整。请检查后决定采纳、同条件再试或放弃。';
             } else if (generation.interruptReason) {
                 elements.generationOutputStatus.textContent = generation.errorMessage || (generation.interruptReason === 'cancelled'
                     ? '生成已取消，已收到的内容可能不完整。'
-                    : '生成中断，已收到的内容可能不完整，请检查后重试。');
+                    : '生成中断，候选可能不完整，请检查后同条件再试。');
             } else if (isSummaryTask) {
                 elements.generationOutputStatus.textContent = '摘要已更新，可在文档信息中查看。';
             } else if (isPreviewTask) {
-                elements.generationOutputStatus.textContent = '确认后替换原文，撤回保持原文。';
+                elements.generationOutputStatus.textContent = '采纳后替换选区原文。';
             } else {
-                elements.generationOutputStatus.textContent = '已写入正文，确认后保留，撤回可恢复原文。';
+                elements.generationOutputStatus.textContent = '候选已生成，采纳后写入原位置。';
             }
         }
         if (elements.generationResult) {
-            elements.generationResult.hidden = !isPreviewTask && !generation.pendingEditorChanged;
-            const resultText = generation.text || (generation.inProgress && isPreviewTask ? '生成中...' : '');
+            elements.generationResult.hidden = isSummaryTask;
+            const resultText = generation.text || (generation.inProgress && !isSummaryTask ? '生成中...' : '');
             if (elements.generationResult.textContent !== resultText) elements.generationResult.textContent = resultText;
         }
         renderNativeReasoning(generation, reasoningPhase, thinkingActive);
@@ -420,13 +419,14 @@
         }
         if (elements.retryGeneration) {
             const needsBeat = generation.genTask === 'beat';
-            elements.retryGeneration.disabled = generation.inProgress || (needsBeat && !generation.beat.trim());
+            elements.retryGeneration.disabled = generation.inProgress
+                || (needsBeat && !generation.beat.trim() && !generation.continuationRequest && !generation.selectionRequest);
         }
         if (elements.discardGeneration) {
             elements.discardGeneration.disabled = generation.inProgress || !showGenerationOutput;
-            elements.discardGeneration.textContent = !generation.text || generation.pendingEditorChanged ? '关闭' : '撤回';
+            elements.discardGeneration.textContent = !generation.text || generation.pendingEditorChanged ? '关闭' : '放弃';
         }
-        if (elements.insertMode) elements.insertMode.disabled = generation.inProgress || !generation.text;
+        if (elements.insertMode) elements.insertMode.disabled = generation.inProgress || !!generation.pendingSceneId;
         if (elements.lengthHint) {
             const hint = generation.lengthHint || 'natural';
             elements.lengthHint.value = hint;
@@ -532,14 +532,10 @@
                     reuse.setAttribute('data-native-history-reuse', '');
                     reuse.addEventListener('click', () => {
                         if (generation.inProgress || generation.pendingSceneId || (generation.text && isPreviewTask)) {
-                            setNativeSaveStatus('请先保留或关闭当前生成结果，再复用历史。', 'info');
+                            setNativeSaveStatus('请先采纳或放弃当前候选，再复用历史。', 'info');
                             return;
                         }
-                        generation.beat = record.beat || '';
-                        generation.text = record.resultText || '';
-                        generation.reasoning = record.reasoning || '';
-                        generation.prompt = { messages: record.messages || [], asString: () => record.promptText || '' };
-                        renderNativeGeneration();
+                        insertNativeHistoryRecord(record);
                     });
                     const copy = document.createElement('button');
                     copy.type = 'button';
@@ -549,13 +545,13 @@
                     copy.addEventListener('click', () => copyNativeHistoryRecord(record));
                     const retry = document.createElement('button');
                     retry.type = 'button';
-                    retry.textContent = '重试';
+                    retry.textContent = '按此要求生成';
                     retry.setAttribute('data-native-history-retry', '');
                     retry.disabled = !scene || generation.inProgress;
                     retry.addEventListener('click', () => retryNativeHistoryRecord(record));
                     const insert = document.createElement('button');
                     insert.type = 'button';
-                    insert.textContent = '写入';
+                    insert.textContent = '查看候选';
                     insert.setAttribute('data-native-history-insert', '');
                     insert.disabled = !scene || !record.resultText || generation.inProgress;
                     insert.addEventListener('click', () => insertNativeHistoryRecord(record));

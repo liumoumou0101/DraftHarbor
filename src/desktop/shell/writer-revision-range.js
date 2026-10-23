@@ -178,7 +178,7 @@
                     : '原文已变化，请重新选段');
                 ui.locateButton.disabled = !range;
                 ui.reselectButton.disabled = !!(composing || generation.inProgress || generation.text || generation.pendingSceneId);
-                ui.reselectButton.title = ui.reselectButton.disabled ? '请先保留或撤回当前结果，再重新选段' : '';
+                ui.reselectButton.title = ui.reselectButton.disabled ? '请先采纳或放弃当前候选，再重新选段' : '';
             }
         }
         return result;

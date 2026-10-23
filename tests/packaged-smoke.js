@@ -94,7 +94,21 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
     const editor = window.locator('[data-native-scene-editor]');
     await window.waitForFunction(() => document.querySelector('[data-native-scene-editor]')?.value === 'Packaged persistence line.');
     assert.strictEqual(await writer.evaluate(node => node.classList.contains('is-literary-desk')), true, 'packaged projects should open in the literary desk');
+    assert.strictEqual(await window.locator('[data-native-desk-layout]').count(), 0, 'packaged writer has a single layout');
+    assert.strictEqual(await writer.evaluate(node => node.classList.contains('is-assistant-bottom')), false, 'packaged writer uses the right column');
     assert.strictEqual(await editor.evaluate(node => getComputedStyle(node).fontSize), '24px', 'packaged prose should use the actual 24px default');
+    assert.strictEqual(await window.evaluate(async () => {
+      await document.fonts.load('24px "Noto Serif SC"', '写作');
+      return document.fonts.check('24px "Noto Serif SC"', '写作');
+    }), true, 'the full Chinese serif font loads from the offline package');
+    const undoMetrics = await window.locator('[data-native-desk-undo-acceptance]').evaluate(node => ({ height: node.getBoundingClientRect().height, fontSize: parseFloat(getComputedStyle(node).fontSize) }));
+    assert.ok(undoMetrics.height >= 44 && undoMetrics.fontSize >= 15, 'packaged undo remains readable and easy to click');
+    await window.locator('[data-native-desk-appearance-toggle]').click();
+    await window.locator('[data-native-desk-theme]').selectOption('night');
+    assert.strictEqual(await writer.evaluate(node => node.classList.contains('is-desk-night')), true);
+    await window.locator('[data-native-desk-theme]').selectOption('day');
+    assert.strictEqual(await writer.evaluate(node => node.classList.contains('is-desk-night')), false, 'packaged appearance switches back to day');
+    await window.locator('[data-native-desk-appearance-close]').click();
     for (const mode of ['write', 'conceive', 'revise']) {
       assert.strictEqual(await window.locator(`[data-native-desk-mode="${mode}"]`).isVisible(), true, `packaged ${mode} mode should be reachable`);
     }

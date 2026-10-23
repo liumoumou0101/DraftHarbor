@@ -26,7 +26,7 @@ function fixture() {
         loadCompendium: async () => {}, loadPrompts: async () => {}, loadRewritePrompts: async () => {},
         loadSummaryPrompts: async () => {}, loadWorkshopSessions: async () => {}, loadWorkflowRuns: async () => {}
     });
-    for (const name of ['writer-core.js', 'writer-generation.js']) {
+    for (const name of ['writer-core.js', 'writer-generation.js', 'writer-generation-acceptance.js']) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', name), 'utf8'), c);
     }
     c.setNativeSaveStatus = text => statuses.push(text);

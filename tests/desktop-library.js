@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
 const { startDesktopServers } = require('../desktop/local-server');
-const { openNativePanel, openGenerationAdvanced, closeGenerationAdvanced, clickMoreAction } = require('./helpers/native-panel');
+const { openNativePanel, openGenerationAdvanced, closeGenerationAdvanced, clickMoreAction, revealNativeControl } = require('./helpers/native-panel');
 
 function snapshot(id, name, text, exportedAt) {
     return {
@@ -491,6 +491,7 @@ async function submitNativeName(page, value) {
         await page.fill('[data-native-max-tokens]', '1800');
         await page.locator('[data-native-max-tokens]').dispatchEvent('change');
         await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('生成参数已更新'));
+        await page.selectOption('[data-native-generation-insert-mode]', 'append');
         await closeGenerationAdvanced(page);
         await page.evaluate(() => {
             window.__nativeGenerationCalls = 0;
@@ -507,7 +508,8 @@ async function submitNativeName(page, value) {
         await page.waitForFunction(() => window.DraftHarborProviderStream && typeof window.DraftHarborProviderStream.streamGeneration === 'function');
         await page.fill('[data-native-beat-input]', '让主角发现一封旧信。');
         await page.waitForFunction(() => !document.querySelector('[data-native-generate]').disabled);
-        await page.click('[data-native-preview-prompt]');
+        await revealNativeControl(page.locator('[data-native-panel="generate"] [data-native-preview-prompt]'));
+        await page.locator('[data-native-preview-prompt]:visible').click();
         await page.waitForFunction(() => document.querySelector('[data-native-prompt-preview]').textContent.includes('BEAT TO EXPAND'));
         const previewText = await page.locator('[data-native-prompt-preview]').innerText();
         assert.ok(previewText.includes('Write with luminous restraint.'), 'prompt preview should include selected system template');
@@ -565,6 +567,7 @@ async function submitNativeName(page, value) {
                 }
             };
         });
+        const manuscriptBeforeCandidate = await page.locator('[data-native-scene-editor]').inputValue();
         const generationStart = await page.evaluate(() => window.DraftHarborDesktopShell.startNativeGeneration());
         assert.ok(generationStart && generationStart.ok, `native generation should start: ${JSON.stringify(generationStart)}`);
         await page.waitForFunction(() => window.__nativeGenerationCalls > 0);
@@ -575,8 +578,12 @@ async function submitNativeName(page, value) {
         assert.strictEqual(generationConfig.temperature, 0.7, 'native generation should use writer quick temperature');
         assert.strictEqual(generationConfig.maxTokens, 1800, 'native generation should use writer quick max tokens');
         await page.waitForFunction(() => document.querySelector('[data-native-generation-result]').textContent.includes('Generated native prose.'));
+        assert.strictEqual(await page.locator('[data-native-scene-editor]').inputValue(), manuscriptBeforeCandidate, 'unaccepted native generation should leave manuscript prose unchanged');
+        const unacceptedProjectBody = await fetch(`${servers.appUrl}/api/get-project?projectId=${encodeURIComponent(draftProjectId)}`).then((response) => response.json());
+        assert.ok(!Object.values(unacceptedProjectBody.project.sceneContents || {}).some((text) => text.includes('Generated native prose.')), 'unaccepted native generation should stay out of persisted manuscript prose');
         await openGenerationAdvanced(page);
-        await page.selectOption('[data-native-generation-insert-mode]', 'append');
+        assert.strictEqual(await page.locator('[data-native-generation-insert-mode]').inputValue(), 'append', 'native candidate should retain the requested insertion target');
+        assert.strictEqual(await page.locator('[data-native-generation-insert-mode]').isDisabled(), true, 'pending native candidate should freeze its insertion target until accepted');
         await closeGenerationAdvanced(page);
         await page.click('[data-native-accept-generation]');
         await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value.includes('Generated native prose.'));

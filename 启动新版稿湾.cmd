@@ -2,7 +2,7 @@
 setlocal
 set "DRAFTHARBOR_DATA_ROOT=%~dp0"
 set "DRAFTHARBOR_PROFILE_ROOT=%APPDATA%\draftharbor-desktop"
-set "DRAFTHARBOR_PROGRAM=%~dp0release\writer-desk-20261022\win-unpacked\DraftHarbor.exe"
+set "DRAFTHARBOR_PROGRAM=%~dp0release\writer-desk-20261024\win-unpacked\DraftHarbor.exe"
 
 if not exist "%DRAFTHARBOR_PROGRAM%" (
     echo [ERROR] The latest DraftHarbor build was not found.

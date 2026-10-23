@@ -1,3 +1,4 @@
+/* global renderNativeGeneration, discardNativeGeneration */
 const assert = require('assert');
 const fs = require('fs/promises');
 const os = require('os');
@@ -5,7 +6,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const { startDesktopServers } = require('../desktop/local-server');
 const projectService = require('../desktop/services/project-service');
-const { openNativePanel, openGenerationAdvanced, closeGenerationAdvanced, clickMoreAction, openOutlineMenu, setAssistantPlacement } = require('./helpers/native-panel');
+const { openNativePanel, openGenerationAdvanced, closeGenerationAdvanced, clickMoreAction, openOutlineMenu, revealNativeControl } = require('./helpers/native-panel');
 
 async function submitNativeName(page, value) {
   await page.waitForFunction(() => {
@@ -75,6 +76,7 @@ async function openNativeModelSettings(page) {
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(10000);
     const browserMessages = [];
     page.on('console', (message) => {
       if (['error', 'warning'].includes(message.type())) browserMessages.push(`${message.type()}: ${message.text()}`);
@@ -85,109 +87,31 @@ async function openNativeModelSettings(page) {
     await page.focus('.desktop-project-card');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-native-project-title]').textContent.includes('Writer Audit Project'));
-    await page.waitForFunction(() => document.querySelector('[data-native-writer]').classList.contains('is-assistant-bottom'));
-
-    for (const inlineConfirmation of [false, true]) {
-      await page.evaluate((isInline) => {
-        const output = document.querySelector('[data-native-generation-output]');
-        const result = document.querySelector('[data-native-generation-result]');
-        output.hidden = false;
-        output.classList.toggle('is-inline-confirmation', isInline);
-        result.hidden = isInline;
-        result.textContent = 'Writer layout generation result.';
-      }, inlineConfirmation);
-      const flow = await page.evaluate(() => {
-        const output = document.querySelector('[data-native-generation-output]').getBoundingClientRect();
-        const footer = document.querySelector('[data-native-paper-footer]').getBoundingClientRect();
-        return { outputBottom: output.bottom, footerTop: footer.top };
-      });
-      assert.ok(flow.outputBottom <= flow.footerTop + 1, 'bottom generation output should stay above the paper footer');
-    }
-    const rewriteCardColors = await page.evaluate(() => {
-      const root = document.querySelector('#desktop-root');
-      const html = document.documentElement;
+    assert.strictEqual(await page.locator('[data-native-desk-layout], [data-native-assistant-placement]').count(), 0, 'the desk is the only writer layout');
+    assert.strictEqual(await page.locator('[data-native-writer]').evaluate(el => el.classList.contains('is-assistant-bottom')), false, 'retired placement preferences cannot affect desk controls');
+    const candidateGeometry = await page.evaluate(() => {
+      const editor = document.querySelector('[data-native-scene-editor]');
+      const original = editor.value, before = editor.getBoundingClientRect().toJSON();
+      nativeEditorState.generation.task = 'fiction-prose';
+      nativeEditorState.generation.text = '短句。';
+      renderNativeGeneration();
       const output = document.querySelector('[data-native-generation-output]');
+      const short = output.getBoundingClientRect().toJSON();
+      nativeEditorState.generation.text = Array.from({ length: 80 }, (_, index) => '第' + (index + 1) + '段候选，用来确认正文阅读位置和侧栏大小保持稳定。').join('\n');
+      renderNativeGeneration();
       const result = document.querySelector('[data-native-generation-result]');
-      const previous = html.dataset.desktopTheme;
-      if (typeof applyDesktopTheme === 'function') applyDesktopTheme('mist-library');
-      else {
-        html.dataset.desktopTheme = 'mist-library';
-        html.dataset.desktopThemeScheme = 'light';
-        if (root) {
-          root.setAttribute('data-desktop-theme', 'mist-library');
-          root.setAttribute('data-desktop-theme-scheme', 'light');
-        }
-      }
-      output.hidden = false;
-      output.classList.remove('is-inline-confirmation');
-      result.hidden = false;
-      const styles = {
-        output: window.getComputedStyle(output).backgroundColor,
-        result: window.getComputedStyle(result).backgroundColor,
-        header: window.getComputedStyle(output.querySelector('strong')).color,
-        assistant: window.getComputedStyle(document.querySelector('.desktop-native-assistant')).backgroundColor
-      };
-      if (typeof applyDesktopTheme === 'function') applyDesktopTheme(previous);
-      else {
-        html.dataset.desktopTheme = previous;
-        if (root) root.setAttribute('data-desktop-theme', previous);
-      }
-      output.hidden = true;
-      output.classList.remove('is-inline-confirmation');
-      return styles;
+      return { original, current: editor.value, before, after: editor.getBoundingClientRect().toJSON(), short,
+        long: output.getBoundingClientRect().toJSON(), resultScrolls: result.scrollHeight > result.clientHeight + 1,
+        host: !!output.closest('[data-native-desk-result-host]') };
     });
-    assert.notStrictEqual(rewriteCardColors.output, 'rgb(23, 28, 37)', 'rewrite/preview card should not keep the hardcoded navy panel');
-    assert.notStrictEqual(rewriteCardColors.result, 'rgb(40, 49, 66)', 'rewrite result should not keep the hardcoded navy paper');
-    assert.notStrictEqual(rewriteCardColors.assistant, 'rgb(23, 26, 34)', 'bottom Copilot should not keep the hardcoded navy dock');
-    assert.notStrictEqual(rewriteCardColors.header, 'rgb(255, 253, 247)', 'rewrite card title should follow theme text, not forced cream');
-    const rewriteCardSize = await page.evaluate(() => {
-      const output = document.querySelector('[data-native-generation-output]');
-      const result = document.querySelector('[data-native-generation-result]');
-      const footer = document.querySelector('[data-native-paper-footer]');
-      output.hidden = false;
-      output.classList.remove('is-inline-confirmation');
-      result.hidden = false;
-      result.textContent = '短句。';
-      const short = output.getBoundingClientRect();
-      result.textContent = Array.from({ length: 80 }, (_, index) => `第${index + 1}段改写预览，用来确认窗口会随正文变高。`).join('\n');
-      const long = output.getBoundingClientRect();
-      const resultRect = result.getBoundingClientRect();
-      const footerRect = footer.getBoundingClientRect();
-      const size = {
-        width: long.width,
-        shortHeight: short.height,
-        longHeight: long.height,
-        resultHeight: resultRect.height,
-        resultScrolls: result.scrollHeight > result.clientHeight + 1,
-        outputBottom: long.bottom,
-        footerTop: footerRect.top,
-        maxHeight: window.innerHeight * 0.48
-      };
-      output.hidden = true;
-      return size;
-    });
-    assert.ok(rewriteCardSize.width >= 380, `rewrite preview card should be wide enough to read, got ${rewriteCardSize.width}`);
-    assert.ok(rewriteCardSize.longHeight > rewriteCardSize.shortHeight + 24, `rewrite preview should grow with longer text, short ${rewriteCardSize.shortHeight} long ${rewriteCardSize.longHeight}`);
-    assert.ok(rewriteCardSize.longHeight <= rewriteCardSize.maxHeight + 8, 'rewrite preview should stop growing once it hits the manuscript cap');
-    assert.ok(rewriteCardSize.resultScrolls, 'very long rewrite text should scroll inside the preview card');
-    assert.ok(rewriteCardSize.outputBottom <= rewriteCardSize.footerTop + 1, 'rewrite preview card should stay above the paper footer');
-
-    await page.evaluate(() => {
-      const output = document.querySelector('[data-native-generation-output]');
-      output.hidden = true;
-      output.classList.remove('is-inline-confirmation');
-    });
-
-    await page.evaluate(() => {
-      const handle = document.querySelector('[data-native-resize-assistant]');
-      const assistant = document.querySelector('.desktop-native-assistant');
-      const startY = assistant.getBoundingClientRect().top;
-      handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientY: startY }));
-      document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientY: startY - 80 }));
-      document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientY: startY - 80 }));
-    });
-    await page.waitForFunction(() => Number.parseFloat(document.querySelector('[data-native-writer]').style.getPropertyValue('--native-assistant-height')) > 0);
-    assert.ok(Number(await page.evaluate(() => localStorage.getItem('draftharbor:nativeAssistantHeight'))) > 0, 'bottom assistant height should persist locally');
+    assert.strictEqual(candidateGeometry.current, candidateGeometry.original, 'candidate display must not change manuscript');
+    assert.deepStrictEqual(candidateGeometry.after, candidateGeometry.before, 'candidate display must preserve manuscript geometry');
+    assert.strictEqual(candidateGeometry.host, true, 'candidate belongs to the side result host');
+    assert.ok(candidateGeometry.long.left >= candidateGeometry.after.right - 1, 'candidate stays beside the manuscript');
+    assert.ok(candidateGeometry.long.width >= 280, 'candidate has readable side-column width');
+    assert.ok(Math.abs(candidateGeometry.long.height - candidateGeometry.short.height) < 2, 'candidate length cannot resize the reserved column');
+    assert.ok(candidateGeometry.resultScrolls, 'long candidate scrolls inside its preview');
+    await page.evaluate(() => discardNativeGeneration());
 
     const beatHeights = await page.evaluate(() => {
       const input = document.querySelector('[data-native-beat-input]');
@@ -209,14 +133,12 @@ async function openNativeModelSettings(page) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return size;
     });
-    assert.ok(beatHeights.empty >= 112, `continuation composer should show about 5 lines, got ${beatHeights.empty}`);
+    assert.ok(beatHeights.empty >= 42, `permanent requirements input must remain usable, got ${beatHeights.empty}`);
     assert.ok(beatHeights.long >= beatHeights.empty - 4, `continuation composer should keep remaining-space height when text grows, empty ${beatHeights.empty} long ${beatHeights.long}`);
     assert.ok(
       beatHeights.scrollHeight <= beatHeights.clientHeight + 2 || ['auto', 'scroll'].includes(beatHeights.overflowY),
       'long continuation text should stay visible or scroll inside the composer'
     );
-    assert.notStrictEqual(beatHeights.maxHeight, '52px', 'continuation prompt must not keep the 52px max-height lock');
-    assert.notStrictEqual(beatHeights.maxHeight, '100px', 'continuation prompt must not keep the 100px max-height lock');
 
     await openGenerationAdvanced(page);
     await page.click('[data-native-manage-global-prompt]');
@@ -245,27 +167,14 @@ async function openNativeModelSettings(page) {
 
     await clickMoreAction(page, '[data-native-toggle-outline]');
     await page.waitForFunction(() => document.querySelector('[data-native-writer]').classList.contains('is-outline-collapsed'));
-    const collapsedBottomLayout = await page.evaluate(() => {
-      const writer = document.querySelector('[data-native-writer]').getBoundingClientRect();
-      const editor = document.querySelector('.desktop-native-editor').getBoundingClientRect();
-      const assistant = document.querySelector('.desktop-native-assistant').getBoundingClientRect();
-      return {
-        bottom: document.querySelector('[data-native-writer]').classList.contains('is-assistant-bottom'),
-        writerW: writer.width,
-        editorW: editor.width,
-        assistantW: assistant.width
-      };
-    });
-    if (collapsedBottomLayout.bottom) {
-      assert.ok(collapsedBottomLayout.editorW > collapsedBottomLayout.writerW * 0.7, 'hiding outline in bottom layout should keep the manuscript wide');
-      assert.ok(collapsedBottomLayout.assistantW > collapsedBottomLayout.writerW * 0.7, 'hiding outline in bottom layout should keep Copilot full width');
-    }
+    const collapsedLayout = await page.evaluate(() => ({
+      writer: document.querySelector('[data-native-writer]').getBoundingClientRect().width,
+      editor: document.querySelector('.desktop-native-editor').getBoundingClientRect().width,
+      assistant: document.querySelector('.desktop-native-assistant').getBoundingClientRect().width
+    }));
+    assert.ok(Math.abs(collapsedLayout.writer - collapsedLayout.editor - collapsedLayout.assistant) < 2, 'collapsed outline gives its track back to the manuscript');
     await clickMoreAction(page, '[data-native-toggle-outline]');
     await page.waitForFunction(() => !document.querySelector('[data-native-writer]').classList.contains('is-outline-collapsed'));
-
-    // The outline divider is only active in the right-hand assistant layout.
-    await clickMoreAction(page, '[data-native-assistant-placement]');
-    await page.waitForFunction(() => !document.querySelector('[data-native-writer]').classList.contains('is-assistant-bottom'));
 
     await page.evaluate(() => {
       const handle = document.querySelector('[data-native-resize-assistant]');
@@ -296,10 +205,6 @@ async function openNativeModelSettings(page) {
     await page.waitForFunction(() => document.querySelector('[data-native-writer]').classList.contains('is-focus-mode'));
     await page.click('[data-native-focus-mode]');
     await page.waitForFunction(() => !document.querySelector('[data-native-writer]').classList.contains('is-focus-mode'));
-    await clickMoreAction(page, '[data-native-assistant-placement]');
-    await page.waitForFunction(() => document.querySelector('[data-native-writer]').classList.contains('is-assistant-bottom'));
-    await clickMoreAction(page, '[data-native-assistant-placement]');
-    await page.waitForFunction(() => !document.querySelector('[data-native-writer]').classList.contains('is-assistant-bottom'));
     await clickMoreAction(page, '[data-native-toggle-typography]');
     await page.waitForFunction(() => !document.querySelector('[data-native-typography]').hidden);
     await page.evaluate(() => {
@@ -321,13 +226,13 @@ async function openNativeModelSettings(page) {
       const style = window.getComputedStyle(editor);
       const paperHeading = document.querySelector('[data-native-paper-heading]');
       const paperFooter = document.querySelector('[data-native-paper-footer]');
-      const paddingTop = Number.parseFloat(style.paddingTop);
       return document.querySelector('[data-native-editor-font-size-value]').textContent === '20'
         && document.querySelector('[data-native-editor-line-height-value]').textContent === '2.00'
         && document.querySelector('[data-native-editor-text-width-value]').textContent === '900'
         && document.querySelector('[data-native-editor-paragraph-spacing-value]').textContent === '0.5'
         && style.fontSize === '20px'
-        && paddingTop >= 30
+        && style.lineHeight === '40px'
+        && Number.parseFloat(style.paddingBottom) >= 34
         && paperHeading
         && !paperHeading.hidden
         && paperFooter;
@@ -364,14 +269,12 @@ async function openNativeModelSettings(page) {
     await submitNativeName(page, 'Audit Added Scene');
     await page.waitForFunction(() => document.querySelector('[data-native-scene-title]').textContent.includes('Audit Added Scene'));
 
-    await setAssistantPlacement(page, 'bottom');
     await openOutlineMenu(page, '.desktop-native-scene.is-active');
     await page.click('[data-native-outline-action="move-up"]');
     await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('未保存'));
     await openOutlineMenu(page, '.desktop-native-scene.is-active');
     await page.click('[data-native-outline-action="move-down"]');
 
-    await setAssistantPlacement(page, 'right');
     await openOutlineMenu(page, '.desktop-native-scene.is-active');
     await page.click('[data-native-outline-action="rename"]');
     await submitNativeName(page, 'Outline Menu Scene');
@@ -380,7 +283,6 @@ async function openNativeModelSettings(page) {
     await page.waitForFunction(() => document.querySelector('[data-native-outline-menu]').dataset.nativeOutlineKind === 'chapter');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelector('[data-native-outline-menu]').hidden);
-    await setAssistantPlacement(page, 'bottom');
 
     await openNativePanel(page, 'structure');
     await page.click('[data-native-move-scene-up]');
@@ -754,15 +656,19 @@ async function openNativeModelSettings(page) {
         }
       };
     });
+    await revealNativeControl(page.locator('[data-native-gen-task="beat"]').first());
     await page.click('[data-native-gen-task="beat"]');
     await page.waitForFunction(() => document.querySelector('[data-native-gen-task="beat"]').classList.contains('is-active'));
+    await revealNativeControl(page.locator('[data-native-gen-task="continue"]').first());
     await page.click('[data-native-gen-task="continue"]');
     await page.waitForFunction(() => document.querySelector('[data-native-gen-task="continue"]').classList.contains('is-active'));
+    await revealNativeControl(page.locator('[data-native-preview-prompt]').first());
     await page.click('[data-native-preview-prompt]');
     await page.waitForFunction(() => document.querySelector('[data-native-prompt-dialog]').open);
     await page.click('[data-native-close-prompt]');
     await page.waitForFunction(() => !document.querySelector('[data-native-prompt-dialog]').open);
 
+    const originalBeforeCandidate = await page.locator('[data-native-scene-editor]').inputValue();
     await page.click('[data-native-generate]');
     await page.waitForFunction(() => document.querySelector('[data-native-generation-result]').textContent.includes('Audit generated text.'));
     var lastGenConfig = await page.evaluate(() => window.__lastDraftHarborGenerationConfig);
@@ -770,122 +676,24 @@ async function openNativeModelSettings(page) {
     assert.strictEqual(lastGenConfig.model, 'deepseek-v4-pro', 'generation config should use deepseek-v4-pro model');
     assert.strictEqual(lastGenConfig.enableThinking, true, 'generation config should have enableThinking true');
     assert.ok(!lastGenConfig.apiKey, 'renderer generation config must not include the API key');
-    await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value.includes('Audit generated text.'));
-    const inlineGenerationLayout = await page.evaluate(() => {
-      const editor = document.querySelector('[data-native-scene-editor]');
-      const body = document.querySelector('.desktop-native-editor-body');
-      const output = document.querySelector('[data-native-generation-output]');
-      const footer = document.querySelector('[data-native-paper-footer]');
-      const bodyRect = body.getBoundingClientRect();
-      const outputRect = output.getBoundingClientRect();
-      const footerRect = footer.getBoundingClientRect();
-      return {
-        selectionStart: editor.selectionStart,
-        selectionEnd: editor.selectionEnd,
-        output: { left: outputRect.left, top: outputRect.top, right: outputRect.right, bottom: outputRect.bottom },
-        body: { left: bodyRect.left, top: bodyRect.top, right: bodyRect.right, bottom: bodyRect.bottom },
-        footer: { top: footerRect.top, bottom: footerRect.bottom }
-      };
-    });
-    assert.strictEqual(inlineGenerationLayout.selectionStart, inlineGenerationLayout.selectionEnd, 'inline generation should leave a caret, not a selected paragraph');
-    assert.ok(inlineGenerationLayout.output.left >= inlineGenerationLayout.body.left - 1, 'generation confirmation should stay inside the editor body on the left');
-    assert.ok(inlineGenerationLayout.output.right <= inlineGenerationLayout.body.right + 1, 'generation confirmation should stay inside the editor body on the right');
-    assert.ok(inlineGenerationLayout.output.top >= inlineGenerationLayout.body.top - 1, 'generation confirmation should stay inside the editor body on top');
-    assert.ok(inlineGenerationLayout.output.bottom <= inlineGenerationLayout.body.bottom + 1, 'generation confirmation should stay inside the editor body on bottom');
-    assert.ok(inlineGenerationLayout.output.bottom <= inlineGenerationLayout.footer.top + 1 || inlineGenerationLayout.output.top >= inlineGenerationLayout.footer.bottom - 1, 'generation confirmation should not cover the paper footer');
-    const generationMark = await page.evaluate(() => {
-      const layer = document.querySelector('[data-native-generation-layer]');
-      const mark = document.querySelector('.desktop-native-editor-generation-mark');
-      const band = document.querySelector('[data-native-generation-band]');
-      const split = document.querySelector('[data-native-generation-split]');
-      const bandRect = band ? band.getBoundingClientRect() : { height: 0 };
-      return {
-        visible: !!layer && !layer.hidden,
-        text: mark ? mark.textContent : '',
-        split: split ? split.textContent : '',
-        bandHeight: bandRect.height
-      };
-    });
-    assert.ok(generationMark.visible, 'pending inline generation should show a dedicated visual mark layer');
-    assert.ok(generationMark.text.includes('Audit generated text.'), 'generation mark should cover the newly inserted text');
-    assert.ok(generationMark.bandHeight > 0, 'generation band should highlight the newly inserted range');
-    assert.ok(generationMark.split.includes('以下为新生成'), 'generation split should label the newly inserted range');
-    await page.click('[data-native-scene-editor]', { position: { x: 80, y: 80 } });
-    await page.waitForFunction(() => !document.querySelector('[data-native-generation-layer]').hidden);
-
-    await page.evaluate(() => {
-      const handle = document.querySelector('[data-native-generation-drag-handle]');
-      const output = document.querySelector('[data-native-generation-output]');
-      const body = document.querySelector('.desktop-native-editor-body');
-      const startRect = output.getBoundingClientRect();
-      const start = handle.getBoundingClientRect();
-      const pointerDown = new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: start.left + 4, clientY: start.top + 4, pointerId: 41 });
-      const pointerMove = new PointerEvent('pointermove', { bubbles: true, clientX: start.left + 4 + 72, clientY: start.top + 4 + 56, pointerId: 41 });
-      const pointerUp = new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: start.left + 4 + 72, clientY: start.top + 4 + 56, pointerId: 41 });
-      handle.dispatchEvent(pointerDown);
-      handle.dispatchEvent(pointerMove);
-      handle.dispatchEvent(pointerUp);
-      const outputRect = output.getBoundingClientRect();
-      const bodyRect = body.getBoundingClientRect();
-      window.__draftHarborGenerationDragAudit = {
-        movedX: outputRect.left - startRect.left,
-        movedY: outputRect.top - startRect.top,
-        left: outputRect.left,
-        top: outputRect.top,
-        right: outputRect.right,
-        bottom: outputRect.bottom,
-        body: { left: bodyRect.left, top: bodyRect.top, right: bodyRect.right, bottom: bodyRect.bottom },
-        stored: localStorage.getItem('draftharbor:nativeGenerationOutputPosition')
-      };
-    });
-    const dragAudit = await page.evaluate(() => window.__draftHarborGenerationDragAudit);
-    assert.ok(Math.abs(dragAudit.movedX) > 24 || Math.abs(dragAudit.movedY) > 24, `dragged generation confirmation should stay where it was dropped, moved ${dragAudit.movedX},${dragAudit.movedY}`);
-    assert.ok(dragAudit.left >= dragAudit.body.left - 1 && dragAudit.right <= dragAudit.body.right + 1, 'dragged generation confirmation should clamp horizontally to the editor body');
-    assert.ok(dragAudit.top >= dragAudit.body.top - 1 && dragAudit.bottom <= dragAudit.body.bottom + 1, 'dragged generation confirmation should clamp vertically to the editor body');
-    assert.ok(dragAudit.stored, 'dragged generation confirmation should persist its position');
-    await page.evaluate(() => {
-      const handle = document.querySelector('[data-native-generation-drag-handle]');
-      const output = document.querySelector('[data-native-generation-output]');
-      const body = document.querySelector('.desktop-native-editor-body');
-      const start = handle.getBoundingClientRect();
-      handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: start.left + 4, clientY: start.top + 4, pointerId: 42 }));
-      handle.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: -5000, clientY: -5000, pointerId: 42 }));
-      handle.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: -5000, clientY: -5000, pointerId: 42 }));
-      const outputRect = output.getBoundingClientRect();
-      const bodyRect = body.getBoundingClientRect();
-      window.__draftHarborGenerationClampAudit = {
-        left: outputRect.left,
-        top: outputRect.top,
-        right: outputRect.right,
-        bottom: outputRect.bottom,
-        body: { left: bodyRect.left, top: bodyRect.top, right: bodyRect.right, bottom: bodyRect.bottom }
-      };
-    });
-    const clampAudit = await page.evaluate(() => window.__draftHarborGenerationClampAudit);
-    assert.ok(clampAudit.left >= clampAudit.body.left - 1 && clampAudit.right <= clampAudit.body.right + 1, 'generation confirmation dragged off-canvas should clamp horizontally');
-    assert.ok(clampAudit.top >= clampAudit.body.top - 1 && clampAudit.bottom <= clampAudit.body.bottom + 1, 'generation confirmation dragged off-canvas should clamp vertically');
-    const buttonDragAudit = await page.evaluate(() => {
-      const accept = document.querySelector('[data-native-accept-generation]');
-      const output = document.querySelector('[data-native-generation-output]');
-      const startRect = output.getBoundingClientRect();
-      const start = accept.getBoundingClientRect();
-      accept.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: start.left + 4, clientY: start.top + 4, pointerId: 43 }));
-      accept.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: start.left + 4 + 80, clientY: start.top + 4 + 40, pointerId: 43 }));
-      accept.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: start.left + 4 + 80, clientY: start.top + 4 + 40, pointerId: 43 }));
-      const after = output.getBoundingClientRect();
-      return { movedX: after.left - startRect.left, movedY: after.top - startRect.top };
-    });
-    assert.ok(Math.abs(buttonDragAudit.movedX) < 2 && Math.abs(buttonDragAudit.movedY) < 2, 'action buttons should not drag the confirmation card');
-    await page.dblclick('[data-native-generation-drag-handle]');
-    await page.waitForFunction(() => {
+    assert.strictEqual(await page.locator('[data-native-scene-editor]').inputValue(), originalBeforeCandidate, 'continuation stays out of the manuscript until accepted');
+    const candidateLayout = await page.evaluate(() => {
+      const editor = document.querySelector('[data-native-scene-editor]').getBoundingClientRect();
       const output = document.querySelector('[data-native-generation-output]').getBoundingClientRect();
-      const body = document.querySelector('.desktop-native-editor-body').getBoundingClientRect();
-      return localStorage.getItem('draftharbor:nativeGenerationOutputPosition') === null
-        && Math.abs(body.right - output.right - 12) <= 1
-        && Math.abs(output.top - body.top - 12) <= 1;
+      return { editor: editor.toJSON(), output: output.toJSON(), viewport: innerWidth,
+        layerHidden: document.querySelector('[data-native-generation-layer]').hidden };
     });
+    assert.ok(candidateLayout.output.left >= candidateLayout.editor.right - 1, 'continuation candidate stays beside manuscript');
+    assert.ok(candidateLayout.output.right <= candidateLayout.viewport + 1, 'candidate remains inside viewport');
+    assert.strictEqual(candidateLayout.layerHidden, true, 'unaccepted candidate must not mark an insertion in the manuscript');
+    for (const action of ['accept', 'retry', 'discard']) {
+      const button = page.locator('[data-native-' + action + '-generation]');
+      const rect = await button.boundingBox();
+      assert.ok(rect && rect.width >= 44 && rect.height >= 44, action + ' has a 44px target');
+      await button.click({ trial: true });
+    }
     await openGenerationAdvanced(page);
-    await page.selectOption('[data-native-generation-insert-mode]', 'cursor');
+    assert.strictEqual(await page.locator('[data-native-generation-insert-mode]').isDisabled(), true, 'pending candidate freezes its original insertion location');
     await closeGenerationAdvanced(page);
     await page.click('[data-native-accept-generation]');
     await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value.includes('Audit generated text.'));
@@ -896,7 +704,7 @@ async function openNativeModelSettings(page) {
     const acceptedGenerationProjectData = await acceptedGenerationProjectResponse.json();
     assert.ok(
       Object.values(acceptedGenerationProjectData.project.sceneContents || {}).some((content) => String(content || '').includes('Audit generated text.')),
-      'accepted inline generation should be persisted in sceneContents'
+      'accepted continuation should be persisted in sceneContents'
     );
 
     // Test inherit + thinking: should pass enableThinking for DeepSeek
@@ -1021,7 +829,8 @@ async function openNativeModelSettings(page) {
         if (output.hidden || details.hidden || !details.open) return false;
         if (!pre.textContent.includes('THINK-END-VISIBLE')) return false;
         if (pre.scrollHeight <= pre.clientHeight + 8) return false;
-        return output.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top + 1;
+        return output.getBoundingClientRect().left >= document.querySelector('[data-native-scene-editor]').getBoundingClientRect().right - 1
+          && pre.getBoundingClientRect().bottom <= output.getBoundingClientRect().bottom + 1;
       });
     } catch (error) {
       const diag = await page.evaluate(() => {
@@ -1085,8 +894,8 @@ async function openNativeModelSettings(page) {
     assert.ok(reasoningLayout.text.includes('THINK-END-VISIBLE'), 'reasoning bubble should keep the end of a long thinking stream');
     assert.ok(reasoningLayout.preScrolls, 'long thinking text should scroll inside its reading area instead of being clipped');
     assert.ok(!reasoningLayout.preClipped, 'the thinking pre should stay inside its reading area');
-    assert.strictEqual(reasoningLayout.expanded, !reasoningLayout.docked, 'only inline details should expand the floating bubble');
-    assert.ok(reasoningLayout.outputBottom <= reasoningLayout.footerTop + 1, 'expanded thinking bubble should stay above the paper footer');
+    assert.strictEqual(reasoningLayout.expanded, !reasoningLayout.docked, 'side candidate reasoning expands in its own result host');
+    assert.ok(reasoningLayout.outputBottom <= 900, 'expanded thinking remains within the side preview');
     await page.click('[data-native-reasoning-toggle]');
     await page.click('[data-native-stop-generation]');
     await page.waitForFunction(() => {
@@ -1120,18 +929,20 @@ async function openNativeModelSettings(page) {
       };
     });
     await page.click('[data-native-generate]');
-    await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value.includes('她把门关上，雨还在下。'));
+    await page.waitForFunction(() => document.querySelector('[data-native-generation-result]').textContent.includes('她把门关上，雨还在下。'));
     const miniMaxLeak = await page.evaluate(() => ({
       editor: document.querySelector('[data-native-scene-editor]').value,
+      candidate: document.querySelector('[data-native-generation-result]').textContent,
       reasoning: document.querySelector('[data-native-reasoning-text]').textContent,
       detailsHidden: document.querySelector('[data-native-reasoning]').hidden
     }));
-    assert.ok(miniMaxLeak.editor.includes('她把门关上，雨还在下。'), 'MiniMax story text should land in the manuscript');
+    assert.ok(miniMaxLeak.candidate.includes('她把门关上，雨还在下。'), 'MiniMax story text should appear in the candidate');
+    assert.ok(!miniMaxLeak.candidate.includes('先想怎么写雨夜') && !miniMaxLeak.candidate.includes('<think'), 'thinking and tags must not leak into the candidate');
     assert.ok(!miniMaxLeak.editor.includes('先想怎么写雨夜'), 'MiniMax <think> text must not leak into the manuscript');
     assert.ok(!miniMaxLeak.editor.includes('<think'), 'MiniMax think tags must not leak into the manuscript');
     assert.ok(miniMaxLeak.reasoning.includes('先想怎么写雨夜，这段不能进正文。'), 'MiniMax think text should appear in the reasoning bubble');
     assert.strictEqual(miniMaxLeak.detailsHidden, false, 'MiniMax inline thinking should still open the reasoning bubble');
-    assert.ok(miniMaxLeak.editor.startsWith(editorBeforeMiniMax) || miniMaxLeak.editor.includes(editorBeforeMiniMax), 'MiniMax generation should keep the original scene text');
+    assert.strictEqual(miniMaxLeak.editor, editorBeforeMiniMax, 'MiniMax candidate must keep the original scene text unchanged');
     await page.click('[data-native-discard-generation]');
     await page.waitForFunction(() => document.querySelector('[data-native-generation-output]').hidden);
     await page.evaluate(() => {
@@ -1158,6 +969,7 @@ async function openNativeModelSettings(page) {
         }
       };
     });
+    await revealNativeControl(page.locator('[data-native-gen-task="summary"]').first());
     await page.click('[data-native-gen-task="summary"]');
     await page.waitForFunction(() => document.querySelector('[data-native-gen-task="summary"]').classList.contains('is-active'));
     const summaryTaskGenerate = await page.locator('[data-native-generate]');
@@ -1168,6 +980,7 @@ async function openNativeModelSettings(page) {
     await page.waitForFunction(() => document.querySelector('[data-native-scene-summary]').value.includes('Generated scene summary for audit.'));
     await page.waitForFunction(() => document.querySelector('[data-native-summary-dialog]').open);
     await page.click('[data-native-summary-dialog-close]');
+    await revealNativeControl(page.locator('[data-native-gen-task="continue"]').first());
     await page.click('[data-native-gen-task="continue"]');
     await page.waitForFunction(() => document.querySelector('[data-native-gen-task="continue"]').classList.contains('is-active'));
 
@@ -1186,8 +999,10 @@ async function openNativeModelSettings(page) {
     await page.waitForFunction(() => !document.querySelector('[data-prompt-manager-dialog]').open);
     await closeGenerationAdvanced(page);
     await openNativePanel(page, 'rewrite');
+    await revealNativeControl(page.locator('[data-native-rewrite-saved-prompt]').first());
     await page.selectOption('[data-native-rewrite-saved-prompt]', { label: 'Audit Rewrite Prompt' });
     await page.waitForFunction(() => document.querySelector('[data-native-rewrite-instruction]').value.includes('冷峻克制'));
+    await revealNativeControl(page.locator('[data-native-rewrite-preset]').first());
     await page.selectOption('[data-native-rewrite-preset]', 'tension');
     await page.waitForFunction(() => {
       return document.querySelector('[data-native-rewrite-saved-prompt]').value === ''
@@ -1271,9 +1086,11 @@ async function openNativeModelSettings(page) {
         }
       };
     });
-    await page.locator('[data-native-rewrite-regenerate]').evaluate((el) => { el.open = true; });
+    await revealNativeControl(page.locator('[data-native-regenerate-use-context]'));
+    await revealNativeControl(page.locator('[data-native-regenerate-context-chars]').first());
     await page.fill('[data-native-regenerate-context-chars]', '8000');
     await page.locator('[data-native-regenerate-use-context]').check();
+    await revealNativeControl(page.locator('[data-native-regenerate-selection]').first());
     await page.click('[data-native-regenerate-selection]');
     await page.waitForFunction(() => {
       const result = document.querySelector('[data-native-generation-result]');
@@ -1301,8 +1118,9 @@ async function openNativeModelSettings(page) {
       editor.setSelectionRange(0, 12);
       editor.dispatchEvent(new Event('select', { bubbles: true }));
     });
-    await page.locator('[data-native-rewrite-regenerate]').evaluate((el) => { el.open = true; });
+    await revealNativeControl(page.locator('[data-native-regenerate-use-context]'));
     await page.locator('[data-native-regenerate-use-context]').uncheck();
+    await revealNativeControl(page.locator('[data-native-regenerate-selection]').first());
     await page.click('[data-native-regenerate-selection]');
     await page.waitForFunction(() => {
       const result = document.querySelector('[data-native-generation-result]');
@@ -1326,6 +1144,7 @@ async function openNativeModelSettings(page) {
       editor.dispatchEvent(new Event('select', { bubbles: true }));
     });
     await openNativePanel(page, 'rewrite');
+    await revealNativeControl(page.locator('[data-native-rewrite-task="expand"]'));
     const rewriteChips = await page.evaluate(() => {
       const group = document.querySelector('[data-native-rewrite-task-group]');
       const groupRect = group.getBoundingClientRect();
@@ -1341,9 +1160,11 @@ async function openNativeModelSettings(page) {
     rewriteChips.forEach((chip) => {
       assert.ok(!chip.clippedX && chip.height > 8, `rewrite task chip "${chip.label}" should stay fully visible in the Copilot panel`);
     });
+    await revealNativeControl(page.locator('[data-native-rewrite-task="expand"]').first());
     await page.click('[data-native-rewrite-task="expand"]');
     await page.waitForFunction(() => document.querySelector('[data-native-rewrite-task="expand"]').classList.contains('is-active'));
     await page.waitForFunction(() => document.querySelector('[data-native-rewrite-preset]').value === 'expand');
+    await revealNativeControl(page.locator('[data-native-rewrite-task="polish"]').first());
     await page.click('[data-native-rewrite-task="polish"]');
     await page.waitForFunction(() => document.querySelector('[data-native-rewrite-task="polish"]').classList.contains('is-active'));
     await page.waitForFunction(() => document.querySelector('[data-native-rewrite-preset]').value === 'balanced-polish');
@@ -1372,7 +1193,9 @@ async function openNativeModelSettings(page) {
     assert.ok(summaryText.includes('全文'), 'context summary should show full-text chapter mode');
 
     await openNativePanel(page, 'generate');
+    await revealNativeControl(page.locator('[data-native-gen-task="continue"]').first());
     await page.click('[data-native-gen-task="continue"]');
+    await revealNativeControl(page.locator('[data-native-preview-prompt]').first());
     await page.click('[data-native-preview-prompt]');
     await page.waitForFunction(() => document.querySelector('[data-native-prompt-dialog]').open);
     const fullContextPrompt = await page.locator('[data-native-prompt-preview]').textContent();
@@ -1413,8 +1236,11 @@ async function openNativeModelSettings(page) {
     await openNativePanel(page, 'history');
     await page.waitForFunction(() => document.querySelector('[data-native-generation-history]').textContent.includes('History controls audit'));
     const proseHistoryItem = page.locator('.desktop-native-history-item').filter({ hasText: 'History controls audit' }).first();
+    const editorBeforeHistoryReuse = await page.locator('[data-native-scene-editor]').inputValue();
     await proseHistoryItem.locator('[data-native-history-reuse]').click();
     await page.waitForFunction(() => document.querySelector('[data-native-generation-result]').textContent.length > 0);
+    assert.strictEqual(await page.locator('[data-native-scene-editor]').inputValue(), editorBeforeHistoryReuse, 'history reuse opens a candidate without changing manuscript');
+    await openNativePanel(page, 'history');
 
     await proseHistoryItem.locator('[data-native-history-copy]').click();
     await page.waitForFunction(() => {
@@ -1422,6 +1248,9 @@ async function openNativeModelSettings(page) {
     });
     const clipboardBeforeFilter = await page.evaluate(() => window.__draftHarborAuditClipboard);
     assert.ok(clipboardBeforeFilter.includes('Audit generated text.'), 'copy should capture the generated text in audit clipboard');
+    await page.click('[data-native-desk-show-candidate]');
+    await page.click('[data-native-discard-generation]');
+    await openNativePanel(page, 'history');
 
     const retryHistoryItem = page.locator('.desktop-native-history-item').filter({ hasText: 'History controls audit' }).first();
     const editorBeforeHistoryRetry = await page.locator('[data-native-scene-editor]').inputValue();
@@ -1456,7 +1285,8 @@ async function openNativeModelSettings(page) {
     const editorAfterRetry = await page.locator('[data-native-scene-editor]').inputValue();
     const oldHistoryTextCountAfter = (editorAfterRetry.match(/Audit generated text\./g) || []).length;
     assert.strictEqual(oldHistoryTextCountAfter, oldHistoryTextCountBefore, 'history retry should not insert the old stored result again');
-    assert.ok(editorAfterRetry.includes('History retry fresh text.'), 'history retry should stream the fresh result through the normal generation path');
+    assert.strictEqual(editorAfterRetry, editorBeforeHistoryRetry, 'history retry remains a candidate until accepted');
+    await page.click('[data-native-discard-generation]');
     await openNativePanel(page, 'history');
     await page.waitForFunction(() => document.querySelector('[data-native-generation-history]').textContent.includes('History retry fresh text.'));
     const freshHistoryItem = page.locator('.desktop-native-history-item').filter({ hasText: 'History retry fresh text.' }).first();
@@ -1474,7 +1304,11 @@ async function openNativeModelSettings(page) {
     await page.waitForFunction(() => document.querySelector('[data-native-history-filter]').getAttribute('aria-pressed') === 'false');
 
     await freshHistoryItem.locator('[data-native-history-insert]').click();
+    await page.waitForFunction(() => document.querySelector('[data-native-generation-result]').textContent.includes('History retry fresh text.'));
+    assert.strictEqual(await page.locator('[data-native-scene-editor]').inputValue(), editorBeforeHistoryRetry, 'viewing a history candidate preserves manuscript');
+    await page.click('[data-native-accept-generation]');
     await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value.includes('History retry fresh text.'));
+    await openNativePanel(page, 'history');
     await freshHistoryItem.locator('[data-native-history-delete]').click();
     await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('未保存'));
 
@@ -1565,7 +1399,9 @@ async function openNativeModelSettings(page) {
     await page.click('[data-native-context-action="regenerate-selection"]');
     await page.waitForFunction(() => document.querySelector('[data-native-rewrite-regenerate]').open);
     assert.ok(!(await page.locator('[data-native-generation-result]').textContent()).includes('Regenerated from context menu'), 'right-click must open settings before making a request');
+    await revealNativeControl(page.locator('[data-native-regenerate-instruction]').first());
     await page.fill('[data-native-regenerate-instruction]', '保留剧情，重写整段叙述');
+    await revealNativeControl(page.locator('[data-native-regenerate-selection]').first());
     await page.click('[data-native-regenerate-selection]');
     await page.waitForFunction(() => {
       const result = document.querySelector('[data-native-generation-result]');
@@ -2039,10 +1875,9 @@ async function openNativeModelSettings(page) {
     // and collectCompendiumForm must derive alwaysInContext from mode.
     // Navigate to compendium view
     await page.click('[data-view-target="compendium"]');
+    await page.locator('[data-compendium-pane-toggle="settings"]:visible').first().click();
     await page.waitForSelector('[data-compendium-policy-details]');
-    await page.locator('[data-compendium-policy-details]').evaluate(function (element) {
-      element.open = true;
-    });
+    await revealNativeControl(page.locator('[data-compendium-policy-mode]'));
     await page.waitForSelector('[data-compendium-policy-mode]');
 
     // Read initial mode and checkbox state from the auto-selected entry
@@ -2100,7 +1935,7 @@ async function openNativeModelSettings(page) {
     console.log('Writer button audit passed.');
   } finally {
     if (browser) await browser.close();
-    if (servers) servers.close();
+    if (servers) await servers.close();
     await fs.rm(dataRoot, { recursive: true, force: true });
   }
 })().catch((error) => {

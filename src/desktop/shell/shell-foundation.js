@@ -207,7 +207,7 @@
         },
         // Unset preference: laptops default to a right drawer (full-height
         // manuscript). Wider screens keep the bottom dock. Saved placement wins.
-        assistantPlacement: 'bottom',
+        assistantPlacement: 'right',
         typographyOpen: false,
         editorPrefs: {
             fontSize: 18,

@@ -11,7 +11,7 @@ function fixture(base, mode = 'append', start = base.length, end = start) {
     const requests = [];
     let saved = base;
     const context = vm.createContext({
-        console, AbortController, window: { DraftHarborPromptBuilder: {
+        console: { error() {} }, AbortController, window: { DraftHarborPromptBuilder: {
             buildFictionPrompt(input) { return { messages: [{ role: 'user', content: input.sceneContext }], asString: () => input.sceneContext }; }
         } }, nativeEditorState: state,
         nativeEditorElements: () => ({ editor, insertMode: { value: mode }, beatInput: { value: generation.beat } }),
@@ -28,7 +28,9 @@ function fixture(base, mode = 'append', start = base.length, end = start) {
             receive(`结果${requests.length}`, { type: 'content' });
         }
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell/writer-generation.js'), 'utf8'), context);
+    for (const name of ['writer-generation.js', 'writer-generation-acceptance.js']) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', name), 'utf8'), context);
+    }
     context.nativeGenerationConfig = () => ({});
     return { context, editor, generation, requests };
 }
@@ -43,7 +45,13 @@ function fixture(base, mode = 'append', start = base.length, end = start) {
         const first = f.editor.value;
         assert.strictEqual((await f.context.startNativeGeneration()).ok, true);
         assert.deepStrictEqual(f.requests, [base, base], 'retry must exclude the previous output from provider context');
-        assert.strictEqual(f.editor.value, first.replace('结果1', '结果2'), 'retry must replace at the original insertion range');
+        assert.strictEqual(first, base, 'the first candidate must not enter the manuscript');
+        assert.strictEqual(f.editor.value, base, 'replacement candidates must leave the manuscript unchanged');
+        assert.strictEqual(f.generation.text, '结果2');
+        f.context.acceptNativeGeneration();
+        const accepted = { append: base ? `${base}\n\n结果2` : '结果2', cursor: '前文\n\n结果2\n\n后文', replace: '前文\n\n结果2\n\n后文' };
+        assert.strictEqual(f.editor.value, accepted[mode], 'acceptance applies the original insertion range');
+        assert.strictEqual(f.context.window.undoNativeGenerationAcceptance().ok, true);
         f.context.discardNativeGeneration();
         assert.strictEqual(f.editor.value, base, 'discard must also restore an empty scene');
     }
@@ -59,6 +67,8 @@ function fixture(base, mode = 'append', start = base.length, end = start) {
     await history.context.startNativeGeneration();
     await history.context.retryNativeHistoryRecord({ beat: '新的指令' });
     assert.deepStrictEqual(history.requests, ['前文旧段后文', '前文旧段后文']);
+    assert.strictEqual(history.editor.value, '前文旧段后文');
+    history.context.acceptNativeGeneration();
     assert.strictEqual(history.editor.value, '前文\n\n结果2\n\n后文');
 
     for (const partial of ['', '部分结果']) {
@@ -82,5 +92,39 @@ function fixture(base, mode = 'append', start = base.length, end = start) {
     const acceptedText = accepted.editor.value;
     await accepted.context.startNativeGeneration();
     assert.strictEqual(accepted.requests[1], acceptedText, 'generation after acceptance should continue from accepted prose');
+
+    for (const outcome of ['empty', 'failure', 'cancelled', 'truncated']) {
+        const retained = fixture('原文');
+        await retained.context.startNativeGeneration();
+        retained.context.streamDesktopGeneration = async (_prompt, receive) => {
+            if (outcome === 'empty') return;
+            receive('失败的部分候选', { type: 'content' });
+            if (outcome === 'truncated') { receive('', { type: 'finish', finishReason: 'length' }); return; }
+            throw Object.assign(new Error('local fixture failure'), { name: outcome === 'cancelled' ? 'AbortError' : 'Error' });
+        };
+        assert.strictEqual((await retained.context.startNativeGeneration()).ok, false);
+        assert.strictEqual(retained.generation.text, '结果1', `${outcome} must keep the previous candidate`);
+        assert.strictEqual(retained.editor.value, '原文');
+    }
+
+    const frozen = fixture('原文');
+    frozen.context.buildNativePrompt = () => ({ messages: [{ role: 'user', content: frozen.generation.beat }] });
+    await frozen.context.startNativeGeneration();
+    frozen.generation.beat = '改过的要求';
+    await frozen.context.startNativeGeneration({ retry: true });
+    await frozen.context.startNativeGeneration();
+    assert.deepStrictEqual(frozen.requests, ['原指令', '原指令', '改过的要求'], 'same-condition retries freeze their request, new requests read edited requirements');
+    frozen.generation.beat = '';
+    assert.strictEqual((await frozen.context.startNativeGeneration({ retry: true })).ok, true, 'clearing draft requirements does not invalidate a frozen retry');
+    assert.strictEqual(frozen.requests[3], '改过的要求');
+
+    const historical = fixture('前文后文', 'cursor', 2, 2);
+    await historical.context.startNativeGeneration();
+    historical.editor.selectionStart = 0;
+    historical.editor.selectionEnd = 0;
+    historical.context.insertNativeHistoryRecord({ resultText: '历史候选' });
+    assert.strictEqual(historical.editor.value, '前文后文');
+    historical.context.acceptNativeGeneration();
+    assert.strictEqual(historical.editor.value, '前文\n\n历史候选\n\n后文', 'a history replacement must keep the active candidate insertion target');
     console.log('Writer retry regression tests passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

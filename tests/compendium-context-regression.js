@@ -112,7 +112,7 @@ function writerFixture() {
         compendiumState: { entries: compendium },
         window: { DraftHarborContextResolver: Resolver, DraftHarborPromptBuilder: PromptBuilder }
     });
-    for (const name of ['writer-prompts.js', 'writer-generation.js']) {
+    for (const name of ['writer-prompts.js', 'writer-generation.js', 'writer-generation-acceptance.js']) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', name), 'utf8'), context);
     }
     context.selectedPromptTemplate = () => ({});

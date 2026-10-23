@@ -1,10 +1,11 @@
+const assert = require('assert');
 const fs = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
 const { startDesktopServers } = require('../desktop/local-server');
 const projectService = require('../desktop/services/project-service');
-const { setAssistantPlacement, openGenerationAdvanced, openNativePanel } = require('./helpers/native-panel');
+const { openGenerationAdvanced, openNativePanel } = require('./helpers/native-panel');
 
 const projectRoot = path.resolve(__dirname, '..');
 const reportDir = path.join(projectRoot, 'cache', 'writer-2k-audit');
@@ -28,13 +29,14 @@ async function measure(page) {
     const writer = document.querySelector('[data-native-writer]');
     const editor = document.querySelector('[data-native-scene-editor]');
     const assistant = document.querySelector('.desktop-native-assistant');
-    const header = document.querySelector('.desktop-native-editor-header');
+    const header = document.querySelector('[data-native-desk-toolbar]');
     const generate = document.querySelector('[data-native-generate]');
-    const thinking = document.querySelector('[data-native-thinking-toggle]');
+    const visibleControl = selector => Array.from(document.querySelectorAll(selector)).find(el => el.checkVisibility());
+    const thinking = visibleControl('[data-native-thinking-toggle]');
     const advanced = document.querySelector('[data-native-generation-advanced]');
     const nav = document.querySelector('.desktop-nav');
     const r = (el) => {
-      if (!el) return null;
+      if (!el || !el.checkVisibility()) return null;
       const box = el.getBoundingClientRect();
       return {
         x: Math.round(box.left),
@@ -48,10 +50,11 @@ async function measure(page) {
       devicePixelRatio: window.devicePixelRatio,
       overflowX: document.documentElement.scrollWidth - window.innerWidth,
       overflowY: document.documentElement.scrollHeight - window.innerHeight,
-      placement: writer && writer.classList.contains('is-assistant-bottom') ? 'bottom' : 'right',
+      layout: writer && writer.classList.contains('is-literary-desk') ? 'desk' : 'unknown',
       writer: r(writer),
       editor: r(editor),
       assistant: r(assistant),
+      dock: r(document.querySelector('[data-native-desk-dock]')),
       header: r(header),
       generate: r(generate),
       thinking: r(thinking),
@@ -59,8 +62,8 @@ async function measure(page) {
       rewrite: r(document.querySelector('[data-native-rewrite-instruction]')),
       composer: r(document.querySelector('[data-native-composer="generate"]')),
       modelName: r(document.querySelector('[data-native-composer-model]')),
-      preview: r(document.querySelector('[data-native-preview-prompt]')),
-      settings: r(document.querySelector('[data-native-open-writer-settings]')),
+      preview: r(visibleControl('[data-native-preview-prompt]')),
+      settings: r(visibleControl('[data-native-open-writer-settings]')),
       resizer: r(document.querySelector('[data-native-resize-assistant]')),
       advancedOpen: !!(advanced && advanced.open),
       nav: r(nav)
@@ -107,19 +110,18 @@ async function measure(page) {
         if (typeof applyDesktopTheme === 'function') applyDesktopTheme('morandi-ink');
       });
 
-      for (const placement of ['bottom', 'right']) {
-        await setAssistantPlacement(page, placement);
+      {
         await openNativePanel(page, 'generate');
         await page.waitForTimeout(200);
-        const shotA = `${view.id}-${placement}-editing.png`;
+        const shotA = `${view.id}-desk-editing.png`;
         await page.screenshot({ path: path.join(reportDir, shotA), fullPage: false });
-        metrics.push({ view: view.label, placement, state: 'editing', file: shotA, ...(await measure(page)) });
+        metrics.push({ view: view.label, layout: 'desk', state: 'editing', file: shotA, ...(await measure(page)) });
 
         await openGenerationAdvanced(page);
         await page.waitForTimeout(200);
-        const shotB = `${view.id}-${placement}-advanced.png`;
+        const shotB = `${view.id}-desk-advanced.png`;
         await page.screenshot({ path: path.join(reportDir, shotB), fullPage: false });
-        metrics.push({ view: view.label, placement, state: 'advanced', file: shotB, ...(await measure(page)) });
+        metrics.push({ view: view.label, layout: 'desk', state: 'advanced', file: shotB, ...(await measure(page)) });
         await page.evaluate(() => {
           const dialog = document.querySelector('[data-native-writer-settings-dialog]');
           if (dialog && dialog.open && typeof dialog.close === 'function') dialog.close();
@@ -127,13 +129,11 @@ async function measure(page) {
 
         await openNativePanel(page, 'rewrite');
         await page.waitForTimeout(200);
-        const shotR = `${view.id}-${placement}-rewrite.png`;
+        const shotR = `${view.id}-desk-rewrite.png`;
         await page.screenshot({ path: path.join(reportDir, shotR), fullPage: false });
-        metrics.push({ view: view.label, placement, state: 'rewrite', file: shotR, ...(await measure(page)) });
+        metrics.push({ view: view.label, layout: 'desk', state: 'rewrite', file: shotR, ...(await measure(page)) });
         await openNativePanel(page, 'generate');
       }
-
-      await setAssistantPlacement(page, 'bottom');
       await page.evaluate(() => {
         const writer = document.querySelector('[data-native-writer]');
         if (writer && !writer.classList.contains('is-focus-mode')) {
@@ -143,18 +143,26 @@ async function measure(page) {
       await page.waitForTimeout(200);
       const shotC = `${view.id}-focus.png`;
       await page.screenshot({ path: path.join(reportDir, shotC), fullPage: false });
-      metrics.push({ view: view.label, placement: 'bottom', state: 'focus', file: shotC, ...(await measure(page)) });
+      metrics.push({ view: view.label, layout: 'desk', state: 'focus', file: shotC, ...(await measure(page)) });
       await page.close();
     }
 
+    for (const row of metrics) {
+      assert.strictEqual(row.layout, 'desk', `${row.file}: the desk is the only layout`);
+      assert.ok(row.overflowX <= 1 && row.overflowY <= 1, `${row.file}: document overflow`);
+      assert.ok(row.editor && row.editor.w >= 700 && row.editor.h >= 300, `${row.file}: readable manuscript viewport`);
+      const requirements = row.state === 'rewrite' ? row.rewrite : row.beat;
+      assert.ok(requirements && requirements.h >= 42 && requirements.y + requirements.h <= row.viewport.h + 1, `${row.file}: requirements remain visible`);
+    }
     await fs.writeFile(path.join(reportDir, 'metrics.json'), `${JSON.stringify(metrics, null, 2)}\n`);
     console.log(`2K visual audit wrote ${metrics.length} shots to ${path.relative(projectRoot, reportDir)}`);
     metrics.forEach((row) => {
-      console.log(`${row.file} editor=${row.editor && row.editor.w}x${row.editor && row.editor.h} dock=${row.assistant && row.assistant.w}x${row.assistant && row.assistant.h} overflow=${row.overflowX}/${row.overflowY}`);
+      console.log(`${row.file} editor=${row.editor && row.editor.w}x${row.editor && row.editor.h} dock=${row.dock && row.dock.w}x${row.dock && row.dock.h} overflow=${row.overflowX}/${row.overflowY}`);
     });
   } finally {
     if (browser) await browser.close();
-    if (servers && typeof servers.close === 'function') servers.close();
+    if (servers && typeof servers.close === 'function') await servers.close();
+    await fs.rm(dataRoot, { recursive: true, force: true });
   }
 })().catch((error) => {
   console.error(error.stack || error);

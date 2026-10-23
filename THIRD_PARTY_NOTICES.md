@@ -10,6 +10,7 @@
 | ESLint | Development linting | MIT |
 | JSZip | Project package and EPUB ZIP processing | MIT OR GPL-3.0-or-later; DraftHarbor uses it under MIT |
 | StPageFlip 2.0.7 | Reader page-curl presentation | MIT; vendored browser build with a local animation-loop cleanup patch |
+| Noto Serif SC | Locally bundled writing typeface, complete variable font | SIL Open Font License 1.1; license in assets/fonts/noto-serif-sc/OFL.txt |
 
 依赖版本由 `package-lock.json` 或对应的 `src/vendor/` 目录固定。许可证正文位于相应的 `node_modules/<package>/LICENSE*`、`NOTICE`、`ThirdPartyNotices.txt` 或 vendored 组件目录中。
 

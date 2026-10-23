@@ -3,9 +3,7 @@
 
     const STORAGE_KEY = 'draftharbor:writerDesk:v1';
     const TOOL_PANELS = ['characters', 'context', 'metadata', 'structure', 'search', 'history'];
-    const state = { enabled: true, night: false, reduceMotion: false, mode: 'write', tool: 'overview', lastPanel: null };
-    const movedPanels = [];
-    const foldedControls = [];
+    const state = { theme: 'day', reduceMotion: false, mode: 'write', tool: 'overview', lastPanel: null, candidateSelected: true, hadResult: false, wasGenerating: false };
     let root = null;
     let bound = false;
     let referenceSignature = '';
@@ -19,110 +17,67 @@
     function loadPreferences() {
         try {
             const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}') || {};
-            state.enabled = saved.enabled !== false;
-            state.night = saved.night === true;
+            // Older layout preferences cannot restore the retired interface.
+            state.theme = ['day', 'night', 'global'].includes(saved.theme) ? saved.theme : saved.night === true ? 'night' : 'day';
             state.reduceMotion = typeof saved.reduceMotion === 'boolean' ? saved.reduceMotion
                 : !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
         } catch (_error) { /* Defaults remain usable if storage is unavailable. */ }
     }
     function savePreferences() {
         try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ enabled: state.enabled, night: state.night, reduceMotion: state.reduceMotion }));
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme: state.theme, reduceMotion: state.reduceMotion }));
         } catch (_error) { /* Appearance is still applied for this session. */ }
     }
 
-    function rememberPosition(node) {
-        const marker = document.createComment('writer desk original position');
-        node.parentNode.insertBefore(marker, node);
-        return { node, marker };
-    }
-    function restorePosition(item) { item.marker.parentNode.insertBefore(item.node, item.marker.nextSibling); }
-    function prepareLayout() {
-        ['generate', 'rewrite'].forEach(name => {
-            const panel = find(`[data-native-panel="${name}"]`);
-            if (panel) movedPanels.push(rememberPosition(panel));
-        });
-        [
-            { parent: '.desktop-native-generation', selectors: ['.desktop-native-copilot-brief', '.desktop-native-copilot-context', '.desktop-native-copilot-suggestions'], title: '上下文与灵感', className: 'writer-desk-generation-details' },
-            { parent: '.desktop-native-rewrite', selectors: ['.desktop-native-rewrite-tools'], title: '改写预设与已保存提示词', className: 'writer-desk-rewrite-details' }
-        ].forEach(config => {
-            const parent = find(config.parent);
-            if (!parent) return;
-            const items = config.selectors.map(selector => parent.querySelector(selector)).filter(Boolean).map(rememberPosition);
-            if (!items.length) return;
-            const details = document.createElement('details');
-            details.className = `writer-desk-advanced ${config.className}`;
-            const summary = document.createElement('summary');
-            summary.textContent = config.title;
-            details.appendChild(summary);
-            parent.appendChild(details);
-            foldedControls.push({ details, items });
-        });
-    }
-    function applyLayout() {
-        if (!root) return;
-        const dock = find('[data-native-desk-dock]');
-        root.classList.toggle('is-literary-desk', state.enabled);
-        root.classList.toggle('is-desk-night', state.night);
+    function applyAppearance() {
+        const globalNight = document.documentElement.dataset.desktopThemeScheme === 'dark';
+        root.dataset.deskTheme = state.theme;
+        root.classList.toggle('is-desk-night', state.theme === 'night' || state.theme === 'global' && globalNight);
         root.classList.toggle('is-desk-reduced-motion', state.reduceMotion);
-        // Relocation happens only when the layout changes, never during input or streaming.
-        movedPanels.forEach(item => {
-            if (state.enabled && item.node.parentNode !== dock) dock.appendChild(item.node);
-            else if (!state.enabled && item.node.parentNode !== item.marker.parentNode) restorePosition(item);
-        });
-        foldedControls.forEach(group => {
-            group.details.hidden = !state.enabled;
-            group.items.forEach(item => {
-                if (state.enabled && item.node.parentNode !== group.details) group.details.appendChild(item.node);
-                else if (!state.enabled && item.node.parentNode !== item.marker.parentNode) restorePosition(item);
-            });
-        });
-        if (dock) dock.hidden = !state.enabled;
-        for (const selector of ['[data-native-desk-modes]', '[data-native-desk-sidebar-toolbar]']) {
-            const node = find(selector);
-            if (node) node.hidden = !state.enabled;
-        }
-        for (const selector of ['.desktop-native-assistant-header', '.desktop-native-assistant-group-tabs', '.desktop-native-assistant-tabs', '[data-native-resize-assistant]', '[data-native-assistant-placement]']) {
-            const node = find(selector);
-            if (node) node.hidden = state.enabled;
-        }
-        const layoutButton = find('[data-native-desk-layout]');
-        if (layoutButton) {
-            layoutButton.textContent = state.enabled ? '经典布局' : '文学书桌';
-            layoutButton.setAttribute('aria-pressed', String(state.enabled));
-        }
-        syncPresentation();
-        syncAppearanceControls();
-        syncOverview();
+    }
+
+    function syncAcceptanceUndo() {
+        const button = find('[data-native-desk-undo-acceptance]');
+        if (!button) return;
+        const undo = typeof window.getNativeGenerationAcceptanceUndo === 'function'
+            ? window.getNativeGenerationAcceptanceUndo() : { available: false, reason: '采纳候选后，可以撤销这次修改' };
+        button.disabled = !undo.available;
+        button.title = undo.reason || '恢复本次采纳前的正文';
     }
 
     function syncPresentation() {
         if (!bound || !root) return;
         const panel = nativeEditorState.assistantPanel;
+        const writingPanel = ['generate', 'rewrite'].includes(panel) ? panel
+            : (nativeEditorState.assistantPanelByGroup || {}).writing || 'generate';
+        state.mode = writingPanel === 'rewrite' ? 'revise' : nativeEditorState.generation.genTask === 'beat' ? 'conceive' : 'write';
         if (panel !== state.lastPanel) {
-            if (panel === 'rewrite') state.mode = 'revise';
-            else if (panel === 'generate') state.mode = nativeEditorState.generation.genTask === 'beat' ? 'conceive' : 'write';
-            else if (TOOL_PANELS.includes(panel)) state.tool = panel;
+            if (TOOL_PANELS.includes(panel)) {
+                state.tool = panel;
+                state.candidateSelected = false;
+            }
             state.lastPanel = panel;
         }
-        const overview = find('[data-native-desk-overview]');
-        if (overview) overview.hidden = !state.enabled || state.tool !== 'overview';
-        if (!state.enabled) return;
         const composerPanel = state.mode === 'revise' ? 'rewrite' : 'generate';
         const output = find('[data-native-generation-output]');
         const hasResult = !!output && !output.hidden;
+        const generating = nativeEditorState.generation.inProgress;
+        if (hasResult && (!state.hadResult || generating && !state.wasGenerating)) state.candidateSelected = true;
+        state.hadResult = hasResult;
+        state.wasGenerating = generating;
+        const showCandidate = hasResult && state.candidateSelected;
+        root.classList.add('is-literary-desk');
         root.classList.toggle('has-desk-result', hasResult);
-        if (!hasResult) root.classList.remove('is-desk-composer-expanded');
-        const composerToggle = find('[data-native-desk-composer-toggle]');
-        if (composerToggle) {
-            composerToggle.hidden = !hasResult;
-            const expanded = root.classList.contains('is-desk-composer-expanded');
-            composerToggle.setAttribute('aria-expanded', String(expanded));
-            composerToggle.textContent = expanded ? '收起要求' : '调整要求';
-        }
+        root.classList.toggle('is-desk-candidate-visible', showCandidate);
+        const resultHost = find('[data-native-desk-result-host]');
+        if (resultHost) resultHost.hidden = !showCandidate;
+        const overview = find('[data-native-desk-overview]');
+        if (overview) overview.hidden = showCandidate || state.tool !== 'overview';
+        const showCandidateButton = find('[data-native-desk-show-candidate]');
+        if (showCandidateButton) showCandidateButton.hidden = !hasResult || showCandidate;
         all('[data-native-panel]').forEach(node => {
             const name = node.dataset.nativePanel;
-            const visible = name === composerPanel || name === state.tool;
+            const visible = name === composerPanel || !showCandidate && name === state.tool;
             node.hidden = !visible;
             node.classList.toggle('is-active', visible);
         });
@@ -132,17 +87,26 @@
             button.setAttribute('aria-pressed', String(active));
         });
         const picker = find('[data-native-desk-tool]');
-        if (picker && picker.value !== state.tool) picker.value = state.tool;
+        if (picker) {
+            const candidateOption = picker.querySelector('[value="candidate"]');
+            if (candidateOption) { candidateOption.hidden = !hasResult; candidateOption.disabled = !hasResult; }
+            picker.value = showCandidate ? 'candidate' : state.tool;
+        }
         const exit = find('[data-native-desk-focus-exit]');
         if (exit) exit.hidden = !nativeEditorState.focusMode;
         root.dataset.deskMode = state.mode;
-        const titles = { write: ['把故事往前写', '从这一刻，写下下一段。'], conceive: ['这一场，接下来发生什么', '用具体的剧情方向，写出下一拍。'], revise: ['让文字更贴近你的心意', '在正文中选一段，再写下修订要求。'] };
+        const titles = { write: ['接着写', '先看候选，再决定。'], conceive: ['这一场，接下来发生什么', '写下剧情方向，生成这一拍。'], revise: ['改这段', '选中的原文会一直保留到采纳。'] };
         setText('[data-native-desk-dock-title]', titles[state.mode][0]);
         setText('[data-native-desk-dock-hint]', titles[state.mode][1]);
+        const generation = nativeEditorState.generation;
+        setText('[data-native-start-rewrite]', hasResult && generation.task === 'rewrite' ? '按新要求生成' : '生成候选');
+        setText('[data-native-generate]', generation.genTask === 'summary' ? '生成摘要' : hasResult && generation.task === 'fiction-prose' ? '按新要求生成' : '生成候选');
+        setText('[data-native-regenerate-selection]', hasResult && generation.task === 'regenerate-selection' ? '按新要求重写' : '开始重生成');
+        syncAcceptanceUndo();
     }
 
     function syncOverview() {
-        if (!bound || !state.enabled) return;
+        if (!bound) return;
         const snapshot = nativeEditorState.snapshot;
         const scene = currentNativeScene();
         const chapter = scene && snapshot && (snapshot.chapters || []).find(item => item.id === scene.chapterId);
@@ -182,8 +146,14 @@
     }
 
     function openTool(tool) {
+        if (tool === 'candidate') {
+            state.candidateSelected = true;
+            syncPresentation();
+            return;
+        }
         if (tool !== 'overview' && !TOOL_PANELS.includes(tool)) return;
         state.tool = tool;
+        state.candidateSelected = false;
         nativeEditorState.assistantCollapsed = false;
         root.classList.remove('is-assistant-collapsed');
         if (tool !== 'overview') {
@@ -199,6 +169,9 @@
         syncPresentation();
         syncOverview();
     }
+    // Explicit routes must reveal their tool even when it was the last active
+    // native panel before generation temporarily displayed the candidate.
+    window.openNativeWriterDeskTool = tool => { if (bound) openTool(tool); };
     function selectMode(mode) {
         if (!['write', 'conceive', 'revise'].includes(mode)) return;
         state.mode = mode;
@@ -230,8 +203,8 @@
         setText('[data-native-desk-font-size-value]', `${prefs.fontSize} px`);
         const family = find('[data-native-desk-font-family]');
         if (family) family.value = prefs.fontFamily;
-        const night = find('[data-native-desk-night]');
-        if (night) night.checked = state.night;
+        const theme = find('[data-native-desk-theme]');
+        if (theme) theme.value = state.theme;
         const motion = find('[data-native-desk-reduce-motion]');
         if (motion) motion.checked = state.reduceMotion;
     }
@@ -242,7 +215,9 @@
         if (!root) return;
         bound = true;
         loadPreferences();
-        prepareLayout();
+        savePreferences();
+        root.classList.add('is-literary-desk');
+        applyAppearance();
         // Keep native programmatic routes (context menu, transfers, history)
         // visible without rerendering or replacing the manuscript input.
         const originalChrome = applyNativeWriterChrome;
@@ -273,16 +248,10 @@
         all('[data-native-desk-mode]').forEach(button => button.addEventListener('click', () => selectMode(button.dataset.nativeDeskMode)));
         all('[data-native-desk-open-tool]').forEach(button => button.addEventListener('click', () => openTool(button.dataset.nativeDeskOpenTool)));
         find('[data-native-desk-tool]').addEventListener('change', event => openTool(event.target.value));
-        find('[data-native-desk-composer-toggle]').addEventListener('click', () => {
-            root.classList.toggle('is-desk-composer-expanded');
-            syncPresentation();
-        });
-        find('[data-native-desk-layout]').addEventListener('click', () => {
-            state.enabled = !state.enabled;
-            savePreferences();
-            applyLayout();
-            applyNativeWriterChrome();
-            if (typeof window.syncNativeWriterRevisionRange === 'function') window.syncNativeWriterRevisionRange();
+        find('[data-native-desk-show-candidate]').addEventListener('click', () => openTool('candidate'));
+        find('[data-native-desk-undo-acceptance]').addEventListener('click', () => {
+            if (typeof window.undoNativeGenerationAcceptance === 'function') window.undoNativeGenerationAcceptance();
+            syncAcceptanceUndo();
         });
         find('[data-native-desk-focus-exit]').addEventListener('click', () => {
             const nativeButton = find('[data-native-focus-mode]');
@@ -308,26 +277,49 @@
             applyNativeEditorPrefs();
             if (typeof window.syncNativeWriterRevisionRange === 'function') window.syncNativeWriterRevisionRange();
         });
-        [['[data-native-desk-night]', 'night'], ['[data-native-desk-reduce-motion]', 'reduceMotion']].forEach(([selector, key]) => {
-            find(selector).addEventListener('change', event => {
-                state[key] = event.target.checked;
-                savePreferences();
-                root.classList.toggle('is-desk-night', state.night);
-                root.classList.toggle('is-desk-reduced-motion', state.reduceMotion);
-            });
+        find('[data-native-desk-theme]').addEventListener('change', event => {
+            state.theme = ['day', 'night', 'global'].includes(event.target.value) ? event.target.value : 'day';
+            savePreferences();
+            applyAppearance();
         });
+        find('[data-native-desk-reduce-motion]').addEventListener('change', event => {
+            state.reduceMotion = event.target.checked;
+            savePreferences();
+            applyAppearance();
+        });
+        // Theme settings elsewhere in the app update the same explicit scheme.
+        new MutationObserver(() => {
+            if (state.theme === 'global') applyAppearance();
+        }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-desktop-theme-scheme'] });
         root.addEventListener('click', event => {
-            if (state.enabled && event.target.closest('[data-native-gen-task]')) {
+            if (event.target.closest('[data-native-gen-task]')) {
                 state.mode = nativeEditorState.generation.genTask === 'beat' ? 'conceive' : 'write';
                 syncPresentation();
+            }
+            if (!event.target.closest('.writer-desk-advanced')) {
+                all('.writer-desk-advanced[open]').forEach(details => { details.open = false; });
             }
         });
         root.addEventListener('input', event => {
             if (event.target.matches('[data-native-scene-summary], [data-native-scene-pov], [data-native-scene-tags]')) syncOverview();
+            if (event.target.matches('[data-native-scene-editor]')) syncAcceptanceUndo();
         });
         root.addEventListener('change', event => {
             if (event.target.matches('[data-native-scene-tense], [data-native-compendium-reference]')) syncOverview();
         });
-        applyLayout();
+        root.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            if (event.target.closest('dialog[open]')) return;
+            const open = all('.writer-desk-advanced[open]');
+            if (open.length) {
+                event.preventDefault();
+                open.forEach(details => { details.open = false; });
+                const summary = open[0].querySelector('summary');
+                if (summary) summary.focus();
+            }
+        });
+        syncPresentation();
+        syncAppearanceControls();
+        syncOverview();
     };
 })();

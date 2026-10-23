@@ -58,6 +58,8 @@
     }
 
     function syncNativeGenerationOutputPosition(options = {}) {
+        const writer = document.querySelector('[data-native-writer]');
+        if (writer && writer.classList.contains('is-literary-desk')) return null;
         if (options.reset) clearNativeGenerationOutputPosition();
         const elements = nativeEditorElements();
         const output = elements.generationOutput;
@@ -162,6 +164,8 @@
         };
 
         output.addEventListener('pointerdown', (event) => {
+            const writer = document.querySelector('[data-native-writer]');
+            if (writer && writer.classList.contains('is-literary-desk')) return;
             if (dragState || event.button !== 0 || output.hidden || ignoreDragFrom(event.target)) return;
             event.preventDefault();
             syncNativeGenerationOutputPosition();
@@ -186,6 +190,8 @@
         output.addEventListener('pointerup', onPointerUp);
         output.addEventListener('pointercancel', onPointerUp);
         output.addEventListener('dblclick', (event) => {
+            const writer = document.querySelector('[data-native-writer]');
+            if (writer && writer.classList.contains('is-literary-desk')) return;
             if (ignoreDragFrom(event.target)) return;
             event.preventDefault();
             if (dragState) {
