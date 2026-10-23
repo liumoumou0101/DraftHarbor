@@ -186,6 +186,7 @@ async function assertConsumed(page, envelopeIds, destination) {
     await page.check('[data-reader-workflow-confirm]');
     await page.click('[data-reader-workflow-apply]');
     await page.waitForFunction(() => !document.querySelector('[data-reader-workflow-dialog]').open);
+    assert.strictEqual(await page.locator('[data-story-advanced-panel]').evaluate((panel) => panel.open), true, 'reader transfer should reveal its advanced workflow run');
     await assertConsumed(page, envelopeIds, 'workflow');
 
     await openTransfer(page, envelopeIds, 'writer', envelopeIds.crossProject);

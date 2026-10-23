@@ -781,6 +781,7 @@
         promptState.selectedId = promptState.prompts[0] ? promptState.prompts[0].id : 'default-prose';
         renderNativeEditor();
         renderCompendium();
+        if (typeof window.syncStoryWorkspaceContext === 'function') window.syncStoryWorkspaceContext();
     }
 
     function nativeProjectSaveContent(snapshot) {

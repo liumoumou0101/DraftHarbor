@@ -157,6 +157,41 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
     assert.ok(backups.status === 200 && backups.json && backups.json.ok, 'packaged app should list backups');
     assert.ok(backups.json.backups.some((item) => item.reason === 'packaged-smoke'), 'packaged backup should be visible');
 
+    // Exercise the shipped story controller/storage without any provider call.
+    const story = await window.evaluate(async ({ projectId, sceneId }) => {
+      async function request(route, body) {
+        const response = await fetch(`/api/story-sessions${route}`, body ? {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        } : {});
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(`${route}: ${JSON.stringify(result)}`);
+        return result;
+      }
+      let result = await request('/create', { projectId, sceneId, brief: { intent: '核验打包后的场景候选持久化。' } });
+      let session = result.session;
+      const mutation = extra => ({ projectId, sessionId: session.id, expectedRevision: session.revision, ...extra });
+      result = await request('/update', mutation({ candidateText: 'Packaged story candidate. 作者明确采纳。' }));
+      session = result.session;
+      const candidateId = session.activeCandidateId;
+      result = await request(`/session?projectId=${encodeURIComponent(projectId)}&sessionId=${encodeURIComponent(session.id)}`);
+      session = result.session;
+      const persisted = session.candidates.find(candidate => candidate.id === candidateId)?.text;
+      result = await request('/adopt', mutation({ candidateId, acceptedKnowledgeIds: [] }));
+      session = result.session;
+      const adopted = result.project.scenes.find(scene => scene.id === sceneId).content;
+      result = await request('/undo', mutation({ adoptionId: session.adoptions[session.adoptions.length - 1].id }));
+      return { persisted, adopted, undone: result.project.scenes.find(scene => scene.id === sceneId).content };
+    }, { projectId, sceneId });
+    assert.strictEqual(story.persisted, 'Packaged story candidate. 作者明确采纳。');
+    assert.strictEqual(story.adopted, story.persisted, 'packaged adoption writes the selected candidate');
+    assert.strictEqual(story.undone, 'Packaged persistence line.', 'packaged undo restores the original scene');
+    await window.locator('[data-view-target="workflow"]').click();
+    await window.locator('[data-story-root]').waitFor({ state: 'visible' });
+    assert.strictEqual(await window.evaluate(() => typeof window.bindStoryWorkspace), 'function', 'story script ships in the package');
+    assert.ok(await window.locator('[data-story-root]').evaluate(node => {
+      return Array.from(document.styleSheets).some(sheet => String(sheet.href || '').includes('story-workspace.css')) && getComputedStyle(node).display !== 'none';
+    }), 'story stylesheet ships and workspace renders');
+
     console.log('Packaged smoke test passed.');
   } catch (error) {
     console.error('Packaged smoke test failed:', error && error.stack ? error.stack : error);

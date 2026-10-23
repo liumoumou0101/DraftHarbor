@@ -1311,6 +1311,11 @@
     let nativeProjectOpenRequestId = 0;
 
     async function openDesktopProject(project, options) {
+        if (window.StoryWorkspace && window.StoryWorkspace.hasUnsaved()) {
+            try { await window.StoryWorkspace.flush(); }
+            catch (error) { setProjectLibraryStatus(`创作内容未能保存：${error.message}`, 'error'); return; }
+            if (window.StoryWorkspace.hasUnsaved()) return;
+        }
         if (window.WorkshopAgent && !window.WorkshopAgent.canLeave()) return;
         if (project && project.health === 'invalid') {
             setProjectLibraryStatus('这个项目文件暂时无法读取，请先检查磁盘快照。', 'error');

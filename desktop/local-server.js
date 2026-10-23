@@ -56,6 +56,7 @@ const { createController: createProjectController } = require('./controllers/pro
 const { createController: createKnowledgeController } = require('./controllers/knowledge-controller');
 const { createController: createWorkshopController } = require('./controllers/workshop-controller');
 const { createController: createWorkflowController } = require('./controllers/workflow-controller');
+const { createController: createStorySessionController } = require('./controllers/story-session-controller');
 const { createController: createReaderController } = require('./controllers/reader-controller');
 const { createController: createReaderWriterController } = require('./controllers/reader-writer-controller');
 
@@ -713,6 +714,7 @@ const handleReaderApi = createReaderController({
 });
 const readerWriterTransferService = createReaderWriterTransferService({ readerTransferService, projectService, createBackup: createPreRestoreBackup });
 const handleReaderWriterApi = createReaderWriterController({ readerWriterTransferService, readJsonPayload, jsonResponse });
+const handleStorySessionApi = createStorySessionController({ readJsonPayload, jsonResponse });
 
 async function handleAppApi(request, response, appRoot, dataRoot, parsedUrl, integrations = {}) {
   if (await handleBackupApi(request, response, dataRoot, parsedUrl)) return true;
@@ -723,6 +725,7 @@ async function handleAppApi(request, response, appRoot, dataRoot, parsedUrl, int
   if (await handleProjectApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;
   if (await handleKnowledgeApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;
   if (await handleWorkshopApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;
+  if (await handleStorySessionApi(request, response, dataRoot, parsedUrl)) return true;
   if (await handleWorkflowApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;
   if (await handleReaderWriterApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;
   if (await handleReaderApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;

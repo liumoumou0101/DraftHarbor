@@ -195,6 +195,7 @@
     }
 
     function renderWorkflow() {
+        if (typeof window.syncStoryWorkspaceContext === 'function') window.syncStoryWorkspaceContext();
         const elements = workflowElements();
         const projectId = currentProjectId();
         const run = selectedWorkflowRun();

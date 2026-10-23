@@ -463,6 +463,12 @@
         const nextView = state ? state.normalizeView(view) : 'bookshelf';
         const root = document.getElementById('desktop-root');
         if (!root) return;
+        if (root.dataset.view === 'workflow' && nextView !== 'workflow' && window.StoryWorkspace && window.StoryWorkspace.hasUnsaved()) {
+            window.StoryWorkspace.flush().then(() => {
+                if (!window.StoryWorkspace.hasUnsaved()) setView(nextView);
+            }).catch((error) => console.warn('创作内容尚未保存，保留当前页面。', error));
+            return;
+        }
         if (root.dataset.view !== nextView && window.WorkshopAgent && !window.WorkshopAgent.canLeave()) return;
         if (root.dataset.view === 'compendium' && nextView !== 'compendium' && typeof confirmAbandonCompendiumEdits === 'function' && !confirmAbandonCompendiumEdits()) return;
 
@@ -500,6 +506,10 @@
             activateReaderTransferTarget(nextView);
         }
         if (nextView === 'bookshelf' && typeof renderProjectLibrary === 'function') renderProjectLibrary();
+        if (nextView === 'workflow' && typeof window.openStoryWorkspace === 'function') {
+            if (typeof window.syncStoryWorkspaceContext === 'function') window.syncStoryWorkspaceContext();
+            window.openStoryWorkspace();
+        }
     }
 
     function contextStripElements() {

@@ -26,6 +26,7 @@
         bindStyleGuard();
         bindWorkshop();
         bindWorkflow();
+        if (typeof window.bindStoryWorkspace === 'function') window.bindStoryWorkspace();
         if (typeof bindReaderTransferConsumers === 'function') bindReaderTransferConsumers();
         if (typeof bindReaderWriterTransfer === 'function') bindReaderWriterTransfer();
         if (typeof bindReaderCompendiumTransfer === 'function') bindReaderCompendiumTransfer();

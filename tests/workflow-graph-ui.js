@@ -42,6 +42,7 @@ async function assertGraph(page, expected) {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-native-project-title]')?.textContent.includes('图视图验收项目'));
     await page.click('[data-view-target="workflow"]');
+    await page.getByText('高级创作工具 · 批量、重写与流程图', { exact: true }).click();
 
     await page.fill('[data-workflow-brief]', '保持悬疑感，继续雨夜来客。');
     await page.click('[data-workflow-start-guided]');

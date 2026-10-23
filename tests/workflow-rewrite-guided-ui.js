@@ -52,6 +52,7 @@ async function generateAndApprove(page, title) {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelector('[data-native-project-title]').textContent.includes('重写界面验收'));
     await page.click('[data-view-target="workflow"]');
+    await page.getByText('高级创作工具 · 批量、重写与流程图', { exact: true }).click();
 
     await page.evaluate(() => {
       window.__rewriteThinkingSeen = false;

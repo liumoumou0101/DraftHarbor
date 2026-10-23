@@ -53,6 +53,7 @@
             workflowState.selectedId = payload.runId; await loadWorkflowRuns(); renderWorkflow();
             elements.status.textContent = payload.idempotent ? '已重开现有运行；未创建重复输入。' : 'Reader 输入已冻结，可以从工作流首个待执行步骤继续。';
             if (typeof activateReaderTransferTarget === 'function') await activateReaderTransferTarget('workflow');
+            if (window.StoryWorkspace) window.StoryWorkspace.showAdvanced();
             if (elements.dialog.open) elements.dialog.close();
         } catch (error) { elements.status.textContent = `创建失败：${error.message || error}。Envelope 保持可重试，不会留下重复运行。`; }
         finally { readerWorkflowTransferState.busy = false; renderReaderWorkflowPreview(); }
