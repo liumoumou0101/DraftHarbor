@@ -18,9 +18,11 @@
     const all = name => Array.from(document.querySelectorAll(`[data-story-${name}]`));
     const active = () => state.session?.candidates?.find(c => c.id === state.session.activeCandidateId);
     const running = () => state.session?.job?.status === 'running';
+    const drafting = () => running() && state.session.job.action === 'draft';
+    const canEnterPhase = phase => !!state.session && (phase === 'prepare' || !!active() || (phase === 'write' && drafting()));
     const scenes = () => state.project?.scenes || (state.project?.chapters || []).flatMap(ch => (ch.scenes || []).map(scene => ({ ...scene, chapterTitle: ch.title })));
     function clearRange() { state.range = null; if (q('instruction')) q('instruction').value = ''; }
-    function setPhase(phase) { if (!state.session || !['prepare', 'write', 'finish'].includes(phase) || (phase !== 'prepare' && !active())) return; state.phase = phase; if (phase === 'prepare' && q('brief')) q('brief').open = true; render(); }
+    function setPhase(phase) { if (!['prepare', 'write', 'finish'].includes(phase) || !canEnterPhase(phase)) return; state.phase = phase; if (phase === 'prepare' && q('brief')) q('brief').open = true; render(); }
     function resumePhase() {
         const candidate = active();
         if (!candidate) return 'prepare';
@@ -67,7 +69,9 @@
             } else state.accepted = new Set(validAccepted());
             if (!previous) state.phase = resumePhase();
             const job = state.session.job;
+            if (drafting() && (previous?.job?.status !== 'running' || previous.job.id !== job.id)) state.phase = 'write';
             if (job?.status === 'completed' && (previous?.job?.status === 'running' || options.startedAction)) state.phase = ({ draft: 'write', repair: 'write', review: 'finish', extract: 'finish', prepare: 'prepare' })[job.action] || state.phase;
+            if (!active() && ['failed', 'cancelled', 'interrupted'].includes(job?.status)) state.phase = 'prepare';
         }
         if (result.knowledge) state.knowledge = result.knowledge;
         if (result.generation) state.generation = result.generation;
@@ -90,6 +94,8 @@
         if (!state.session) return;
         if (key === 'brief.intent' && value !== (state.buffers.get(key)?.value ?? state.session.brief?.intent)) state.buffers.set('selectedDecisionId', null);
         state.buffers.set(key, value); status('修改尚未保存');
+        q('save').disabled = state.busy;
+        q('adopt').disabled = true;
         if (key === 'brief.intent' || key === 'selectedDecisionId') render();
         clearTimeout(state.timer); state.timer = setTimeout(() => flush().catch(error => status('保存失败：' + error.message + '；文字仍保留在此。', true)), 650);
     }
@@ -137,20 +143,25 @@
     function openScene(sceneId) { return transition(() => openSceneUnlocked(sceneId)); }
     async function openSceneUnlocked(sceneId) {
         const token = owner();
+        const writerSelection = host.captureStoryWorkspaceSceneSelection?.();
         if (!await settle(token) || !owns(token)) return false;
         if (host.prepareStoryWorkspaceMutation) await host.prepareStoryWorkspaceMutation({ projectId: token.projectId, write: false });
         if (!await settle(token) || !owns(token)) return false;
         const epoch = ++state.epoch;
+        let opened = false;
         state.loading = true; render();
         try {
             const result = await api('/create', { projectId: state.project.id, sceneId }, epoch);
             if (!result) return false;
-            if (host.selectStoryWorkspaceScene && !await host.selectStoryWorkspaceScene(state.project.id, sceneId)) return false;
+            if (host.selectStoryWorkspaceScene && !await host.selectStoryWorkspaceScene(state.project.id, sceneId, writerSelection)) {
+                if (epoch === state.epoch) host.syncStoryWorkspaceContext?.();
+                return false;
+            }
             if (epoch !== state.epoch) return false;
             state.sceneId = sceneId; state.session = null; clearRange(); state.accepted.clear(); state.buffers = createBuffers(); state.tab = 'candidate'; receive(result);
-            if (running()) poll(epoch, state.session.id); showJobStatus('本幕已打开'); return true;
+            opened = true; if (running()) poll(epoch, state.session.id); showJobStatus('本幕已打开'); return true;
         }
-        finally { if (epoch === state.epoch) { state.loading = false; render(); } }
+        finally { if (epoch === state.epoch) { state.loading = false; render(); if (!opened && running()) poll(epoch, state.session.id); } }
     }
     function locate(item) {
         const candidate = active();
@@ -173,8 +184,8 @@
         q('root').dataset.phase = state.phase;
         q('root').dataset.comparing = String(state.tab === 'source');
         all('stage').forEach(panel => { panel.hidden = !panel.dataset.storyStage.split(/\s+/).includes(state.phase); });
-        all('phase').forEach(node => { node.setAttribute('aria-current', node.dataset.storyPhase === state.phase ? 'step' : 'false'); node.setAttribute('aria-pressed', String(node.dataset.storyPhase === state.phase)); node.disabled = !session || (node.dataset.storyPhase !== 'prepare' && !candidate); });
-        all('go').forEach(node => { node.disabled = !session || (node.dataset.storyGo !== 'prepare' && !candidate); });
+        all('phase').forEach(node => { node.setAttribute('aria-current', node.dataset.storyPhase === state.phase ? 'step' : 'false'); node.setAttribute('aria-pressed', String(node.dataset.storyPhase === state.phase)); node.disabled = !canEnterPhase(node.dataset.storyPhase); });
+        all('go').forEach(node => { node.disabled = !canEnterPhase(node.dataset.storyGo); });
         if (q('empty-project')) q('empty-project').hidden = !!session || state.loading;
         if (q('session-content')) q('session-content').hidden = !session;
         if (q('model')) q('model').textContent = host.getStoryWorkspaceModelLabel?.() || (state.generation?.model ? `${state.generation.providerId || '当前连接'} · ${state.generation.model}${state.generation.enableThinking ? ' · 思考已开启' : ''}` : '在设置中选择创作模型');
@@ -197,7 +208,7 @@
         const editor = q('prose'), text = state.buffers.get('candidateText')?.value ?? candidate?.text ?? '';
         if ((document.activeElement !== editor || state.displayedCandidateId !== candidate?.id) && editor.value !== text) editor.value = text;
         state.displayedCandidateId = candidate?.id;
-        editor.hidden = !candidate; editor.disabled = locked; q('empty').hidden = !!candidate; q('source').hidden = state.tab !== 'source'; q('source').textContent = session?.source?.text || '这一幕还没有已保存正文。';
+        editor.hidden = !candidate; editor.disabled = locked; q('empty').hidden = !!candidate || drafting(); q('source').hidden = state.tab !== 'source'; q('source').textContent = session?.source?.text || '这一幕还没有已保存正文。';
         if (q('comparison')) q('comparison').hidden = state.tab !== 'source';
         q('version-label').textContent = adopted ? '已采用的版本' : candidate?.stale ? '旧候选稿 · 上下文已变化，请从原稿修订或重新试写' : '候选稿 · 尚未写入原稿';
         const history = q('history'); history.replaceChildren(); (session?.candidates || []).slice().reverse().forEach((item, i) => { const option = document.createElement('option'); option.value = item.id; option.textContent = `${i === 0 ? '最新' : '历史'} · ${({ manual: '手动修改', draft: '试写', repair: '局部修订', source: '原稿修订' })[item.origin] || '候选修订'} · ${new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; history.appendChild(option); }); history.value = candidate?.id || ''; history.disabled = locked;

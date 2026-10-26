@@ -28,12 +28,32 @@ function harness(storage = new Map(), options = {}) {
     host.document = document;
     vm.runInNewContext(fs.readFileSync(require.resolve('../src/desktop/shell/story-workspace'), 'utf8'), context);
     host.bindStoryWorkspace();
-    return { host, document, fields, groups, requests, timers, el: name => element(`[data-story-${name}]`), respond: fn => { responder = fn; } };
+    return { host, document, context, fields, groups, requests, timers, el: name => element(`[data-story-${name}]`), respond: fn => { responder = fn; } };
 }
 function session(projectId, revision = 1, text = '候选原文') { return { id: projectId + '-session', projectId, sceneId: 'scene', title: projectId, revision, brief: { intent: '已保存意图' }, source: { text: '<script>原稿</script>' }, candidates: [{ id: 'candidate', text, createdAt: '2026-10-24', review: { findings: [], knowledge: [] } }], activeCandidateId: 'candidate', adoptions: [] }; }
 const project = id => ({ id, title: id, scenes: [{ id: 'scene', title: '第一幕' }] });
 const tick = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
+    for (const field of ['candidateText', 'intent', 'seedText', 'outcome', 'boundaries', 'protectedText', 'styleExample', 'styleNotes', 'targetChars']) {
+        const manual = harness(); let saved = session('manual-save');
+        manual.respond(request => {
+            if (request.url.endsWith('/update')) saved = { ...saved, revision: saved.revision + 1, brief: request.body.brief || saved.brief, candidates: saved.candidates.map(candidate => ({ ...candidate, text: request.body.candidateText ?? candidate.text })) };
+            return request.url.endsWith('/create') || request.body ? { ok: true, session: saved } : { ok: true, sessions: [] };
+        });
+        await manual.host.StoryWorkspace.setContext({ project: project('manual-save') });
+        const input = field === 'candidateText' ? manual.el('prose') : manual.fields.find(node => node.dataset.storyField === field);
+        assert.strictEqual(manual.el('save').disabled, true, 'clean buffers do not need manual save');
+        input.value = '刚输入的修改'; manual.document.activeElement = input; input.setSelectionRange(2, 4);
+        input.listeners.input();
+        assert.strictEqual(manual.el('save').disabled, false, field + ' immediately enables manual save before autosave fires');
+        assert.strictEqual(manual.el('adopt').disabled, true, 'unsaved changes immediately disable adopting an earlier saved version');
+        assert.strictEqual(manual.document.activeElement, input); assert.strictEqual(input.selectionStart, 2); assert.strictEqual(input.selectionEnd, 4);
+        assert.strictEqual(input.value, '刚输入的修改', 'dirty-control refresh preserves current input');
+        await manual.el('save').onclick();
+        assert.strictEqual(manual.el('save').disabled, true, field + ' manual save acknowledges the submitted edit');
+        const request = manual.requests.find(item => item.url.endsWith('/update'));
+        assert.strictEqual(field === 'candidateText' ? request.body.candidateText : request.body.brief[field], '刚输入的修改');
+    }
     const unified = harness(); let unifiedSession = session('unified');
     unified.respond(request => request.url.endsWith('/create') || request.url.includes('/session?') ? { ok: true, session: unifiedSession } : { ok: true, sessions: [] });
     await unified.host.StoryWorkspace.setContext({ project: project('unified') });
@@ -77,6 +97,20 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
             assert.strictEqual(steps.el('root').dataset.phase, jobStatus === 'completed' ? ({ draft: 'write', repair: 'write', review: 'finish', extract: 'finish', prepare: 'prepare' })[action] : 'prepare', `${action}/${jobStatus} changes stage only for a completed result`);
         }
     }
+    for (const resultStatus of ['completed', 'failed', 'cancelled', 'interrupted']) {
+        const drafting = harness(); let finishDraft;
+        const pendingDraft = { ...session('first-draft'), candidates: [], activeCandidateId: '', job: { id: 'first', action: 'draft', status: 'running', partialText: '第一段正在写出来' } };
+        drafting.respond(request => request.url.endsWith('/create') ? { ok: true, session: pendingDraft } : request.url.includes('/session?') ? new Promise(resolve => { finishDraft = () => resolve({ ok: true, session: { ...pendingDraft, revision: 2, candidates: resultStatus === 'completed' ? session('first-draft').candidates : [], activeCandidateId: resultStatus === 'completed' ? 'candidate' : '', job: { ...pendingDraft.job, status: resultStatus } } }); }) : { ok: true, sessions: [] });
+        await drafting.host.StoryWorkspace.setContext({ project: project('first-draft') }); await tick();
+        assert.strictEqual(drafting.el('root').dataset.phase, 'write', 'first draft opens the writing stage while text streams');
+        assert.strictEqual(drafting.groups.stage[1].hidden, false, 'stream is inside a visible writing panel');
+        assert.strictEqual(drafting.el('partial').hidden, false);
+        assert.strictEqual(drafting.el('empty').hidden, true, 'a running first draft does not show an empty-manuscript invitation');
+        assert.strictEqual(drafting.groups.phase[2].disabled, true, 'partial output cannot be treated as a completed candidate');
+        finishDraft(); await tick();
+        assert.strictEqual(drafting.el('root').dataset.phase, resultStatus === 'completed' ? 'write' : 'prepare', resultStatus + ' gives first-draft recovery without inventing a candidate');
+        assert.strictEqual(drafting.groups.phase[2].disabled, resultStatus !== 'completed');
+    }
     const selected = harness(); let selectedSession = session('selection');
     selected.respond(request => {
         if (request.url.endsWith('/update')) selectedSession = { ...selectedSession, revision: selectedSession.revision + 1, activeCandidateId: 'saved-copy', candidates: [...selectedSession.candidates, { ...selectedSession.candidates[0], id: 'saved-copy', text: request.body.candidateText }] };
@@ -113,6 +147,32 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
     maySelect = true; await sceneSelection.el('scenes').children[1].onclick();
     assert.strictEqual(sceneSelection.host.StoryWorkspace.getSession().sceneId, 'other');
     assert.deepStrictEqual(sceneCalls[sceneCalls.length - 1], { projectId: 'scene-selection', sceneId: 'other' });
+    for (const pauseAt of ['response', 'writer-save']) {
+        const sceneRace = harness(); let release, holdWriterSave = false;
+        const native = { snapshot: { project: { id: 'writer-race' }, scenes: [{ id: 'scene' }, { id: 'two' }, { id: 'three' }], sceneContents: {} }, activeSceneId: 'scene', generation: {}, dirty: false, expandedChapterIds: new Set() };
+        Object.assign(sceneRace.context, { nativeEditorState: native, currentProjectId: () => native.snapshot.project.id, ensureNativeProjectSaved: async () => {
+            if (holdWriterSave) { holdWriterSave = false; return new Promise(resolve => { release = () => resolve(true); }); }
+            return true;
+        }, renderNativeEditor() {}, renderContextStrip() {} });
+        vm.runInNewContext(fs.readFileSync(require.resolve('../src/desktop/shell/story-workspace-integration'), 'utf8'), sceneRace.context);
+        sceneRace.respond(request => {
+            if (request.url.endsWith('/create')) {
+                const opened = { ...session('writer-race'), id: 'writer-race-' + request.body.sceneId, sceneId: request.body.sceneId };
+                if (request.body.sceneId === 'two') {
+                    if (pauseAt === 'response') return new Promise(resolve => { release = () => resolve({ ok: true, session: opened }); });
+                    holdWriterSave = true;
+                }
+                return { ok: true, session: opened };
+            }
+            return { ok: true, sessions: [] };
+        });
+        await sceneRace.host.syncStoryWorkspaceContext();
+        const switching = sceneRace.el('scenes').children[1].onclick(); await tick();
+        assert.strictEqual(typeof release, 'function', pauseAt + ' request reaches its held boundary');
+        native.activeSceneId = 'three'; release(); await switching; await tick();
+        assert.strictEqual(native.activeSceneId, 'three', pauseAt + ' late scene response must not overwrite a newer writer scene choice');
+        assert.strictEqual(sceneRace.host.StoryWorkspace.getSession().sceneId, 'three', pauseAt + ' workflow follows the newer writer choice after rejecting obsolete load');
+    }
     const writerSave = harness(); let writerSession = session('writer-save');
     writerSave.respond(request => {
         if (request.url.endsWith('/revise')) assert.strictEqual(request.body.expectedRevision, 2, 'revision is refreshed after a writer save reconciles the source');

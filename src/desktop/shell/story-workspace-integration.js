@@ -103,8 +103,13 @@
         return true;
     }
 
-    async function selectScene(projectId, sceneId) {
+    function captureSceneSelection() { return { snapshot: nativeEditorState.snapshot, sceneId: nativeEditorState.activeSceneId || '' }; }
+    function ownsSceneSelection(selection) { return selection.snapshot === nativeEditorState.snapshot && selection.sceneId === (nativeEditorState.activeSceneId || ''); }
+
+    async function selectScene(projectId, sceneId, selection = captureSceneSelection()) {
+        if (!ownsSceneSelection(selection)) return false;
         await prepareMutation({ projectId, write: false });
+        if (!ownsSceneSelection(selection)) return false;
         const snapshot = nativeEditorState.snapshot;
         const scene = (snapshot?.scenes || []).find(item => item.id === sceneId);
         if (!scene || projectId !== currentProjectId()) return false;
@@ -139,6 +144,7 @@
     window.prepareStoryWorkspaceMutation = prepareMutation;
     window.applyStoryWorkspaceProject = applyProject;
     window.selectStoryWorkspaceScene = selectScene;
+    window.captureStoryWorkspaceSceneSelection = captureSceneSelection;
     window.getStoryWorkspaceModelLabel = modelLabel;
     window.openStoryWorkspaceSettings = () => { setView('settings'); setSettingsCategory('workflow'); };
     window.openStoryWorkspaceLibrary = () => setView('bookshelf');
