@@ -191,6 +191,8 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
     assert.strictEqual(story.undone, 'Packaged persistence line.', 'packaged undo restores the original scene');
     await window.locator('[data-view-target="workflow"]').click();
     await window.locator('[data-story-root]').waitFor({ state: 'visible' });
+    assert.strictEqual(await window.locator('[data-story-phase]').count(), 3, 'packaged workflow exposes the unified prepare/write/finish flow');
+    assert.strictEqual(await window.locator('[data-story-advanced-panel], [data-workflow-start], [data-workflow-graph]').count(), 0, 'retired workflow UI is absent from the shipped app');
     assert.strictEqual(await window.evaluate(() => typeof window.bindStoryWorkspace), 'function', 'story script ships in the package');
     assert.ok(await window.locator('[data-story-root]').evaluate(node => {
       return Array.from(document.styleSheets).some(sheet => String(sheet.href || '').includes('story-workspace.css')) && getComputedStyle(node).display !== 'none';

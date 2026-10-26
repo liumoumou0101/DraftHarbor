@@ -1,318 +1,58 @@
-            <section class="desktop-view desktop-workflow-view" data-view-panel="workflow">
-                <section class="desktop-reader-source-bar" data-reader-source-bar="workflow" hidden aria-live="polite">
-                    <div class="desktop-reader-source-copy">
-                        <span class="desktop-reader-source-mark" aria-hidden="true">阅</span>
-                        <div><strong data-reader-source-title>来自阅读器</strong><p data-reader-source-detail>正在读取来源快照…</p></div>
-                    </div>
-                    <div class="desktop-reader-source-actions">
-                        <button class="desktop-secondary-action" type="button" data-reader-source-return>返回阅读器</button>
-                        <button class="desktop-secondary-action" type="button" data-reader-source-dismiss>暂不处理</button>
-                        <button class="desktop-primary-action" type="button" data-reader-source-use>使用此快照</button>
-                    </div>
-                </section>
-                <dialog class="desktop-reader-workflow-dialog" data-reader-workflow-dialog aria-labelledby="reader-workflow-title">
-                    <header class="desktop-reader-workflow-header"><div><p class="desktop-section-kicker">Reader Workflow</p><h2 id="reader-workflow-title">将阅读快照创建为工作流输入</h2></div><button class="desktop-icon-button" type="button" data-reader-workflow-close aria-label="关闭">×</button></header>
-                    <div class="desktop-reader-workflow-body">
-                        <section class="desktop-reader-workflow-source"><strong data-reader-workflow-source>正在读取来源…</strong><p data-reader-workflow-freshness></p></section>
-                        <div class="desktop-reader-workflow-grid">
-                            <label><span>目标项目</span><select data-reader-workflow-project></select></label>
-                            <label><span>处理模板</span><select data-reader-workflow-template><option value="continuation-guided">续写作品 · 引导模式</option><option value="rewrite-guided">大段重写 · 引导模式</option></select></label>
-                            <label class="wide"><span>本次要求</span><textarea data-reader-workflow-brief rows="4" placeholder="说明要分析、续写或重写的目标；来源正文仍使用冻结快照。"></textarea></label>
-                        </div>
-                        <section class="desktop-reader-workflow-preview" data-reader-workflow-preview hidden><strong data-reader-workflow-artifact></strong><p data-reader-workflow-run></p><ul data-reader-workflow-conflicts></ul></section>
-                        <label class="desktop-reader-workflow-confirm"><input type="checkbox" data-reader-workflow-confirm> 我已核对目标项目、模板和旧快照提示，确认创建或重开此工作流。</label>
-                        <p class="desktop-reader-hint" data-reader-workflow-status aria-live="polite">尚未创建工作流运行或输入 Revision。</p>
-                    </div>
-                    <footer class="desktop-reader-workflow-actions"><button class="desktop-secondary-action" type="button" data-reader-workflow-refresh>重新预览</button><button class="desktop-primary-action" type="button" data-reader-workflow-apply disabled>确认并进入工作流</button></footer>
-                </dialog>
-
-<section class="story-workspace" data-story-root aria-label="场景创作台">
-  <header class="story-header"><div><p class="story-eyebrow">稿湾 / 创作台</p><h1>让下一幕发生。</h1><p data-story-project>打开一个项目，从眼前这一幕开始。</p></div><div class="story-header-actions"><button type="button" data-story-theme aria-label="切换创作台日夜配色">夜读</button><button type="button" data-story-advanced>高级工具 ↗</button></div></header>
-  <div class="story-layout">
-    <aside class="story-rail"><div class="story-section-heading"><h2>场景</h2><span data-story-count></span></div><nav data-story-scenes aria-label="选择场景"></nav><button type="button" data-story-next>＋ 下一幕</button><p class="story-small">每一幕保留自己的意图、候选稿与采用记录。</p></aside>
-    <main class="story-main">
-      <details class="story-brief" data-story-brief open><summary class="story-brief-summary"><span><strong>本幕意图</strong><span data-story-intent-summary></span></span><span class="story-brief-edit">编辑要求 / 再次探索</span></summary><div class="story-brief-body"><p class="story-eyebrow">01 / 你的意图</p><label for="story-intent">这一幕，你想让什么发生？</label><textarea id="story-intent" data-story-field="intent" rows="2" placeholder="例如：她终于决定说出真相，却发现对方早已知道。"></textarea><div class="story-entry" role="group" aria-label="起笔方式"><button type="button" data-story-mode="intent">从意图起笔</button><button type="button" data-story-mode="dialogue">从一句对白</button><button type="button" data-story-mode="freewrite">先自由试写</button></div><label data-story-seed-label hidden>起笔的文字<textarea data-story-field="seedText" rows="3" placeholder="写下一句对白，或一小段还没成形的文字。"></textarea></label><details class="story-options"><summary>补充约束与写作偏好 <span>选填</span></summary><div class="story-option-grid"><label>这一幕结束时的变化<textarea data-story-field="outcome" rows="2"></textarea></label><label>不想发生的事<textarea data-story-field="boundaries" rows="2"></textarea></label><label>原句保护 · 每行一段<textarea data-story-field="protectedText" rows="3"></textarea></label><label>明确指定的风格范例<textarea data-story-field="styleExample" rows="3"></textarea></label><label>风格说明<textarea data-story-field="styleNotes" rows="2"></textarea></label><label>篇幅参考<input type="number" min="0" max="30000" data-story-field="targetChars" placeholder="字数，选填"></label></div><p class="story-small">采用正文不会自动将它设为风格范例。</p></details><div class="story-action-row"><button class="story-primary" type="button" data-story-action="draft">直接写一稿 →</button><button type="button" data-story-action="prepare">探索三个方向</button></div></div></details>
-      <section data-story-directions class="story-directions" aria-label="创作方向"></section>
-      <section class="story-paper"><div class="story-paper-top"><div><p class="story-eyebrow">02 / 眼前这一幕</p><h2 data-story-title>等待选择场景</h2></div><div class="story-tabs" role="group" aria-label="正文版本"><button type="button" data-story-tab="candidate">候选稿</button><button type="button" data-story-tab="source">原稿</button></div></div><div class="story-version-row"><span data-story-version-label>候选稿尚未写入原稿</span><select data-story-history aria-label="候选稿历史"></select></div><div class="story-empty" data-story-empty><span>“</span><h3>先给故事一个小小的推动。</h3><p>写下一句意图，直接试写；也可以先看看不同选择的代价。</p></div><textarea class="story-prose" data-story-prose aria-label="候选稿编辑器" spellcheck="false" hidden></textarea><div class="story-source story-prose" data-story-source hidden tabindex="0" aria-label="原稿，只读"></div><div class="story-partial" data-story-partial hidden></div><div class="story-repair" data-story-repair hidden><strong>只修改选中的文字</strong><blockquote data-story-range></blockquote><label>修改要求<input data-story-instruction placeholder="例如：让迟疑藏在动作里"></label><button type="button" data-story-action="repair">局部改写</button><button type="button" data-story-clear-range>取消选区</button></div><div class="story-action-row story-paper-footer"><button type="button" data-story-action="review">检查这一稿</button><button type="button" data-story-action="extract">提取可记住的信息</button><button type="button" data-story-revise>从原稿继续修订</button><button type="button" data-story-refresh>重新读取原稿</button></div></section>
-      <footer class="story-adoption"><div><strong data-story-adopt-label>候选稿，等待你的决定</strong><p data-story-adopt-note>只有明确采用，才会替换当前场景的原稿。</p></div><button class="story-primary" type="button" data-story-adopt>采用这一稿</button><button type="button" data-story-undo hidden>撤销本幕采用</button></footer>
-    </main>
-    <aside class="story-review"><p class="story-eyebrow">03 / 回看与取舍</p><h2>留一点判断的空间。</h2><p class="story-small">建议是参考，故事由你决定。点击引文可定位正文。</p><div data-story-findings></div><h3>可以记住的信息</h3><p class="story-small">逐条选择；随本稿采用后才进入项目记忆。</p><div data-story-knowledge></div><details><summary>已接受的项目记忆</summary><div data-story-memory></div></details></aside>
-  </div><div class="story-status" role="status" aria-live="polite"><span data-story-status>准备就绪</span><button type="button" data-story-save>保存修改</button><button type="button" data-story-cancel hidden>停止生成</button></div>
+<section class="desktop-view desktop-workflow-view" data-view-panel="workflow">
+  <section class="story-workspace" data-story-root data-phase="prepare" aria-label="创作工作流">
+    <header class="story-header">
+      <div class="story-heading"><p class="story-eyebrow">从一个念头，到你认可的正文</p><h1>创作工作流</h1><p data-story-project>选择一部作品，开始这一幕。</p></div>
+      <div class="story-header-actions"><button class="story-model" type="button" data-story-settings title="工作流使用设置中的模型配置"><span class="story-model-dot" aria-hidden="true"></span><span data-story-model>模型设置</span></button><button type="button" data-story-theme aria-label="切换创作台日夜配色">夜读</button><button type="button" data-story-open-writer>回到写作</button></div>
+    </header>
+    <div class="story-welcome" data-story-empty-project><p class="story-eyebrow">故事，从你开始</p><h2>先选作品，再把这一幕写好。</h2><p>交代你想发生的事，试写和修改，最后决定哪些文字成为正文。每一步都能回来继续。</p><button class="story-primary" type="button" data-story-open-library>选择作品</button></div>
+    <div class="story-layout" data-story-session-content hidden>
+      <aside class="story-rail"><div class="story-section-heading"><h2>场景</h2><span data-story-count>0</span></div><nav data-story-scenes aria-label="选择场景"></nav><button type="button" data-story-next>＋ 新的一幕</button><p class="story-small">草稿各自保存。只有你采用的文字，才会进入正文。</p></aside>
+      <main class="story-main">
+        <nav class="story-stages" aria-label="创作步骤">
+          <button type="button" data-story-phase="prepare" aria-current="step"><span class="story-step-number">01</span><span><strong>准备</strong><small>想发生什么</small></span></button>
+          <button type="button" data-story-phase="write"><span class="story-step-number">02</span><span><strong>写稿</strong><small>写下来，再打磨</small></span></button>
+          <button type="button" data-story-phase="finish"><span class="story-step-number">03</span><span><strong>定稿</strong><small>检查，并作决定</small></span></button>
+        </nav>
+        <section class="story-preparation" data-story-stage="prepare">
+          <details class="story-brief" data-story-brief open><summary class="story-brief-summary"><span><strong>这一幕的打算</strong><span data-story-intent-summary></span></span><span>展开修改</span></summary><div class="story-brief-body">
+            <p class="story-eyebrow">由你定方向</p><label class="story-intent-label" for="story-intent">这一幕，你想让什么发生？</label><textarea id="story-intent" data-story-field="intent" rows="3" placeholder="比如：她终于决定说出真相，却发现对方早已知道。"></textarea>
+            <div class="story-entry" role="group" aria-label="起笔方式"><button type="button" data-story-mode="intent">从情节出发</button><button type="button" data-story-mode="dialogue">从一句对白出发</button><button type="button" data-story-mode="freewrite">从一段试写出发</button></div>
+            <label data-story-seed-label hidden>你已经写下的开头<textarea data-story-field="seedText" rows="3" placeholder="一句对白，或一小段还没成形的文字。"></textarea></label>
+            <details class="story-options"><summary>补充要求 <span>人物边界、篇幅与文风，按需填写</span></summary><div class="story-option-grid">
+              <label>结束时，希望有什么变化<textarea data-story-field="outcome" rows="2" placeholder="关系、处境，或读者知道的事"></textarea></label>
+              <label>这次不要发生的事<textarea data-story-field="boundaries" rows="2" placeholder="暂不揭示身份，不增加新人物……"></textarea></label>
+              <label>必须原样保留的句子<textarea data-story-field="protectedText" rows="3" placeholder="每行填写一段"></textarea></label>
+              <label>可以参考的文风<textarea data-story-field="styleExample" rows="3" placeholder="贴入一小段明确希望模仿的文字"></textarea></label>
+              <label>语气与叙述距离<textarea data-story-field="styleNotes" rows="2" placeholder="比如：贴近人物感受，让情绪藏在动作里"></textarea></label>
+              <label>这稿大约多少字<input type="number" min="0" max="30000" data-story-field="targetChars" placeholder="选填"></label>
+            </div><p class="story-small">文风只参考你明确指定的范例与说明。</p></details>
+            <section data-story-directions class="story-directions" aria-label="创作方向"></section>
+            <div class="story-prepare-actions"><button class="story-primary" type="button" data-story-action="draft">按这个想法写一稿</button><button type="button" data-story-action="prepare">先探索三个方向</button></div>
+            <div class="story-existing-start"><span>已经有正文？</span><button type="button" data-story-revise>从现有正文开始修改</button></div>
+          </div></details>
+          <div class="story-prepare-return"><button type="button" data-story-go="write">回到草稿</button></div>
+        </section>
+        <div class="story-working-grid" data-story-stage="write finish" hidden>
+          <section class="story-writing">
+            <div class="story-manuscript-heading"><div><p class="story-eyebrow">眼前这一幕</p><h2 data-story-title>选择场景</h2></div><button class="story-link-button" type="button" data-story-go="prepare">调整创作要求</button></div>
+            <div class="story-version-row"><span data-story-version-label>独立草稿 · 尚未采用</span><select data-story-history aria-label="候选稿历史"></select></div>
+            <div class="story-paper">
+              <div class="story-paper-top"><div class="story-tabs" role="group" aria-label="正文对照"><button type="button" data-story-tab="candidate" aria-pressed="true">只看草稿</button><button type="button" data-story-tab="source" aria-pressed="false">对照原稿</button></div><span class="story-small">直接编辑，自动保存</span></div>
+              <div class="story-draft-columns"><div class="story-draft-current"><div class="story-empty" data-story-empty><h3>这一稿，还等着你的第一笔。</h3><p>回到准备，写下想法；或者从现有正文开始修改。</p></div><textarea class="story-prose" data-story-prose aria-label="候选稿编辑器" spellcheck="false" hidden></textarea><div class="story-partial" data-story-partial hidden></div></div><aside class="story-comparison" data-story-comparison hidden><p class="story-eyebrow">已保存正文 · 仅作对照</p><div class="story-source story-prose" data-story-source tabindex="0" aria-label="已保存正文，只读"></div></aside></div>
+              <div class="story-repair" data-story-repair hidden><div class="story-section-heading"><strong>只改选中的这一段</strong><button type="button" data-story-clear-range>取消选区</button></div><blockquote data-story-range></blockquote><label for="story-repair-instruction">希望怎么改？</label><div class="story-repair-controls"><input id="story-repair-instruction" data-story-instruction placeholder="例如：让迟疑藏在动作里，保留最后一句"><button type="button" data-story-action="repair">改写选中段落</button></div></div>
+            </div>
+            <div class="story-writing-footer" data-story-stage="write"><p class="story-small">选中一段文字，就能提出修改要求。每次修改都保留上一版。</p><button class="story-primary" type="button" data-story-go="finish">读一遍，准备定稿 →</button></div>
+            <div class="story-finish-back" data-story-stage="finish" hidden><button type="button" data-story-go="write">← 继续修改草稿</button><button type="button" data-story-refresh>同步已保存正文</button></div>
+          </section>
+          <aside class="story-review" data-story-stage="finish" hidden><p class="story-eyebrow">最后，由你判断</p><h2>这一稿，合心意吗？</h2><p class="story-small">检查是建议，不是评分。可以直接采用，也可以再改一轮。</p>
+            <section class="story-review-section"><div class="story-review-heading"><h3>需要留意的地方</h3><button type="button" data-story-action="review">检查草稿</button></div><div data-story-findings></div></section>
+            <section class="story-review-section"><div class="story-review-heading"><h3>留给后文的记忆</h3><button type="button" data-story-action="extract">提取信息</button></div><p class="story-small">逐条勾选，随正文采用。角色的说法不等于世界的事实。</p><div data-story-knowledge></div></section>
+            <details class="story-memory"><summary>已经记住的事</summary><div data-story-memory></div></details>
+          </aside>
+        </div>
+        <footer class="story-adoption" data-story-stage="finish" hidden><div><strong data-story-adopt-label>把这一稿，留在故事里。</strong><p data-story-adopt-note>采用会替换本场景正文；没有勾选的信息不会进入记忆。</p></div><div class="story-adoption-actions"><button class="story-primary" type="button" data-story-adopt>采用为正文</button><button type="button" data-story-undo hidden>撤销这次采用</button><button type="button" data-story-continue>继续修订</button></div></footer>
+      </main>
+    </div>
+    <div class="story-status" role="status" aria-live="polite"><span class="story-save-indicator" aria-hidden="true"></span><span data-story-status>准备就绪</span><div><button type="button" data-story-save>保存修改</button><button type="button" data-story-cancel hidden>停止生成</button></div></div>
+  </section>
 </section>
-<details class="story-advanced" data-story-advanced-panel><summary>高级创作工具 · 批量、重写与流程图</summary><div class="story-advanced-layout">
-                <aside class="desktop-workflow-sidebar">
-                    <div>
-                        <p class="desktop-section-kicker">Workflow</p>
-                        <h2>创作流程</h2>
-                        <p data-workflow-project-label>从书库打开项目后启动。</p>
-                        <p class="desktop-workflow-sidebar-note" data-workflow-mode-note>续写引导：冻结原文后，依次确认分析、方向、细纲、正文、审查和回流。</p>
-                        <p class="desktop-workflow-sidebar-note" data-workflow-ai-config>AI 配置读取中…</p>
-                    </div>
-                    <details class="desktop-workflow-launcher" data-workflow-launcher open>
-                        <summary>
-                            <span><strong data-workflow-launcher-title>新建创作流程</strong><small>展开设置，不会改变当前运行</small></span>
-                        </summary>
-                        <div class="desktop-workflow-launcher-body">
-                            <label>
-                                <span>工作流类型</span>
-                                <select data-workflow-mode>
-                                    <option value="continuation">续写现有作品</option>
-                                    <option value="creation">从零构建新作</option>
-                                    <option value="rewrite">大段重写现有正文</option>
-                                </select>
-                            </label>
-                            <div class="desktop-workflow-ai-controls" aria-label="本次工作流 AI 设置">
-                                <label>
-                                    <span>本次模型</span>
-                                    <select data-workflow-model aria-label="本次工作流模型"></select>
-                                </label>
-                                <label class="desktop-workflow-toggle" title="开启后会实时显示模型返回的思考流。">
-                                    <input type="checkbox" data-workflow-thinking checked>
-                                    <span>深度思考</span>
-                                    <small data-workflow-thinking-hint hidden></small>
-                                </label>
-                            </div>
-                            <section class="desktop-workflow-launch-fields" data-workflow-continuation-fields>
-                        <label>
-                            <span>原文范围</span>
-                            <select data-workflow-source-scope>
-                                <option value="chapter">当前章节</option>
-                                <option value="scene">当前场景</option>
-                                <option value="project">整个项目</option>
-                            </select>
-                        </label>
-                        <label>
-                            <span>续写设定 (Brief)</span>
-                            <textarea data-workflow-brief rows="5" placeholder="写下本次续写要遵守的题材、主线、角色、限制和目标。"></textarea>
-                        </label>
-                            </section>
-                            <section class="desktop-workflow-launch-fields" data-workflow-rewrite-fields hidden>
-                        <label><span>重写范围</span><select data-workflow-rewrite-scope><option value="chapter">当前章节</option><option value="scene">当前场景</option><option value="project">整个项目</option></select></label>
-                        <label><span>重写目标</span><textarea data-workflow-rewrite-instruction rows="5" placeholder="例如：压缩冗余铺垫，强化冲突，但保留人物动机和关键线索。"></textarea></label>
-                        <div class="desktop-workflow-field-grid">
-                            <label><span>目标风格</span><input data-workflow-rewrite-style placeholder="克制、冷峻"></label>
-                            <label><span>目标基调</span><input data-workflow-rewrite-tone placeholder="紧张、压迫"></label>
-                            <label><span>目标视角</span><input data-workflow-rewrite-pov placeholder="第三人称限知"></label>
-                            <label><span>长度比例</span><input data-workflow-rewrite-ratio type="number" min="0.1" max="5" step="0.1" value="1"></label>
-                        </div>
-                            </section>
-                            <section class="desktop-workflow-launch-fields" data-workflow-creation-fields hidden>
-                        <label>
-                            <span>灵感、关键词或故事片段</span>
-                            <textarea data-workflow-creation-inspiration rows="5" placeholder="想到什么写什么：人物、画面、冲突、题材、关键词都可以。AI 会据此补全创作设定。"></textarea>
-                        </label>
-                        <label>
-                            <span>全局写作指令（可选）</span>
-                            <textarea data-workflow-creation-writing-instructions rows="4" placeholder="例如：克制的第三人称限知；减少解释性旁白；对话约占三成；避免堆砌比喻。该指令会作为可修改版本保存，并默认从下一批生效。"></textarea>
-                        </label>
-                        <details>
-                            <summary>我想先指定一些方向（可选）</summary>
-                            <div class="desktop-workflow-field-grid">
-                                <label><span>暂定书名</span><input data-workflow-creation-title placeholder="例如：潮汐尽头的灯塔"></label>
-                                <label><span>题材</span><input data-workflow-creation-genre placeholder="悬疑 / 奇幻"></label>
-                                <label><span>目标字数</span><input data-workflow-creation-target-length type="number" min="0" step="1000" placeholder="200000"></label>
-                                <label><span>基调</span><input data-workflow-creation-tone placeholder="冷峻、克制"></label>
-                                <label><span>视角</span><input data-workflow-creation-pov placeholder="第三人称限知"></label>
-                            </div>
-                            <label><span>主题（逗号分隔）</span><input data-workflow-creation-themes placeholder="记忆，身份，救赎"></label>
-                            <label><span>世界 / 时空设定</span><input data-workflow-creation-setting placeholder="近未来海港城"></label>
-                        </details>
-                        <div class="desktop-workflow-launch-actions">
-                            <button class="desktop-secondary-action" type="button" data-workflow-creation-complete>AI 补全创作设定</button>
-                            <button class="desktop-secondary-action" type="button" data-workflow-creation-edit hidden>编辑当前 Brief</button>
-                            <span data-workflow-creation-brief-status aria-live="polite">先写下一点灵感，再让 AI 补全其余设定。</span>
-                        </div>
-                        <section class="desktop-workflow-creation-brief" data-workflow-creation-brief hidden aria-live="polite">
-                            <header><div><p class="desktop-section-kicker">Creation Brief</p><strong>创作 Brief 草稿</strong><p>可直接修改任意项；勾选多个字段后可让 AI 只重写这些项。</p></div><button class="desktop-icon-button" type="button" data-workflow-creation-brief-close aria-label="收起 Brief 编辑，当前修改会保留" title="收起，当前修改会保留">×</button></header>
-                            <div class="desktop-workflow-creation-brief-fields" data-workflow-creation-brief-fields></div>
-                            <label><span>重写要求（可选）</span><textarea data-workflow-creation-rewrite-instruction rows="2" placeholder="例如：更冷峻，强化悬疑感，不要改变既定世界设定。"></textarea></label>
-                            <div class="desktop-workflow-ai-controls desktop-workflow-ai-controls-brief" aria-label="Brief AI 重写设置">
-                                <label><span>重写模型</span><select data-workflow-brief-model aria-label="Brief 重写模型"></select></label>
-                                <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-brief-thinking checked><span>深度思考</span><small data-workflow-brief-thinking-hint hidden></small></label>
-                            </div>
-                            <p class="desktop-modal-status" data-workflow-creation-editor-status aria-live="polite">修改会保留在当前草稿中，保存后即可启动工作流。</p>
-                            <div class="desktop-workflow-launch-actions">
-                                <button class="desktop-mini-action" type="button" data-workflow-creation-rewrite>AI 重写所选项</button>
-                                <button class="desktop-primary-action" type="button" data-workflow-creation-apply>保存并返回启动页</button>
-                            </div>
-                        </section>
-                            </section>
-                            <section class="desktop-workflow-lock-board" data-workflow-lock-board data-lock-scope="launch" aria-label="新建流程的创作锁">
-                                <header class="desktop-workflow-lock-board-header">
-                                    <div>
-                                        <p class="desktop-section-kicker">Locks</p>
-                                        <strong>创作锁</strong>
-                                        <p class="desktop-muted">可开可关、可软可硬。默认软锁只提示；硬锁可阻断后续推进。从零 / 续写 / 重写共用。</p>
-                                    </div>
-                                    <div class="desktop-workflow-lock-board-actions">
-                                        <button type="button" class="desktop-mini-action" data-workflow-lock-add="direction">+ 倾向锁</button>
-                                        <button type="button" class="desktop-mini-action" data-workflow-lock-add="exclusion">+ 排除锁</button>
-                                    </div>
-                                </header>
-                                <div class="desktop-workflow-lock-list" data-workflow-lock-list></div>
-                                <p class="desktop-muted" data-workflow-lock-empty>还没有锁。可添加倾向（希望怎样写）或排除（不要出现什么）。</p>
-                                <details class="desktop-workflow-quality-targets" data-workflow-quality-targets>
-                                    <summary>质量锁 / 软指标</summary>
-                                    <div class="desktop-workflow-field-grid">
-                                        <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-dialogue-ratio-enabled><span>设置对话比例软目标（默认仅观察）</span></label>
-                                        <label><span>对话比例下限 %</span><input data-workflow-dialogue-ratio-min type="number" min="0" max="100" step="1" value="25"></label>
-                                        <label><span>对话比例上限 %</span><input data-workflow-dialogue-ratio-max type="number" min="0" max="100" step="1" value="35"></label>
-                                        <label><span>技术说明腔</span>
-                                            <select data-workflow-technical-register-mode>
-                                                <option value="avoid" selected>软锁避免（默认）</option>
-                                                <option value="off">关闭检测</option>
-                                                <option value="allow">允许说明腔</option>
-                                            </select>
-                                        </label>
-                                        <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-technical-register-locked><span>技术说明腔升为硬锁（可阻断）</span></label>
-                                        <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-plan-outcome-locked><span>锁定计划必达（未兑现可阻断）</span></label>
-                                    </div>
-                                    <p class="desktop-muted">对话比例默认只展示实际值，不设目标、不阻断；技术说明腔默认软提醒。改锁后影响后续生成与重写，不偷偷改已写正文。</p>
-                                </details>
-                            </section>
-                            <label class="desktop-workflow-toggle">
-                        <input type="checkbox" data-workflow-fine-outline checked>
-                        <span>正文前生成可编辑细纲</span>
-                            </label>
-                            <button class="desktop-primary-action" type="button" data-workflow-start-guided>开始续写引导</button>
-                            <button class="desktop-primary-action" type="button" data-workflow-start-creation hidden disabled>确认 Brief 并开始创作</button>
-                            <button class="desktop-primary-action" type="button" data-workflow-start-rewrite hidden>开始大段重写</button>
-                            <button class="desktop-mini-action" type="button" data-workflow-start>启动旧版兼容流程</button>
-                        </div>
-                    </details>
-                    <div class="desktop-compendium-status" data-workflow-status role="status" aria-live="polite">未打开项目</div>
-                    <p class="desktop-workflow-list-heading">运行记录</p>
-                    <div class="desktop-workflow-run-list" data-workflow-run-list></div>
-                </aside>
-                <section class="desktop-workflow-main">
-                    <header class="desktop-compendium-editor-header">
-                        <div>
-                            <p class="desktop-section-kicker">流程看板</p>
-                            <h2 data-workflow-title>选择或开始创作流程</h2>
-                        </div>
-                        <div class="desktop-workflow-view-switch" role="group" aria-label="工作流视图">
-                            <button type="button" class="is-active" data-workflow-view-guided>步骤</button>
-                            <button type="button" data-workflow-view-graph>图视图</button>
-                        </div>
-                    </header>
-
-                    <aside class="desktop-workflow-reasoning-bubble" data-workflow-reasoning-bubble data-phase="idle" hidden>
-                        <header>
-                            <div>
-                                <span class="desktop-workflow-reasoning-pulse" aria-hidden="true"></span>
-                                <strong data-workflow-reasoning-title>AI 思考过程</strong>
-                            </div>
-                            <button type="button" data-workflow-reasoning-close aria-label="关闭思考过程">×</button>
-                        </header>
-                        <p data-workflow-reasoning-status role="status" aria-live="polite">等待模型响应…</p>
-                        <pre data-workflow-reasoning-content aria-live="off">正在连接模型…</pre>
-                    </aside>
-
-                    <section class="desktop-workflow-stream-stage" data-workflow-stream-stage data-phase="idle" hidden aria-label="正文实时生成">
-                        <div class="desktop-workflow-stream-aurora" aria-hidden="true"></div>
-                        <header class="desktop-workflow-stream-header">
-                            <div class="desktop-workflow-stream-heading">
-                                <span class="desktop-workflow-stream-signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-                                <div>
-                                    <p class="desktop-section-kicker">Live Manuscript · 实时创作</p>
-                                    <h3 data-workflow-stream-title>正在准备稿纸</h3>
-                                </div>
-                            </div>
-                            <div class="desktop-workflow-stream-actions">
-                                <button type="button" class="desktop-workflow-stream-follow is-active" data-workflow-stream-follow aria-pressed="true">
-                                    <span aria-hidden="true">↧</span>
-                                    <span data-workflow-stream-follow-label>自动跟随</span>
-                                </button>
-                                <button type="button" class="desktop-workflow-stream-minimize" data-workflow-stream-minimize aria-expanded="true">收起预览</button>
-                            </div>
-                        </header>
-                        <div class="desktop-workflow-stream-progress" aria-hidden="true"><span></span></div>
-                        <div class="desktop-workflow-stream-body" data-workflow-stream-body>
-                            <div class="desktop-workflow-stream-viewport" data-workflow-stream-viewport tabindex="0" aria-label="正在生成的正文，使用滚轮可暂停自动跟随">
-                                <article class="desktop-workflow-stream-paper">
-                                    <div class="desktop-workflow-stream-empty" data-workflow-stream-empty>
-                                        <span class="desktop-workflow-stream-orbit" aria-hidden="true"><i></i><i></i><i></i></span>
-                                        <strong>灵感正在汇聚</strong>
-                                        <small>模型开始书写后，正文会在这里实时出现</small>
-                                    </div>
-                                    <div class="desktop-workflow-stream-manuscript" data-workflow-stream-manuscript hidden aria-live="off"><span data-workflow-stream-text></span><span class="desktop-workflow-stream-caret" aria-hidden="true"></span></div>
-                                </article>
-                            </div>
-                            <aside class="desktop-workflow-stream-telemetry" aria-label="生成状态">
-                                <div><span>状态</span><strong data-workflow-stream-status role="status" aria-live="polite">准备上下文</strong></div>
-                                <div><span>本段字数</span><strong data-workflow-stream-characters>0</strong></div>
-                                <div><span>生成速度</span><strong data-workflow-stream-rate>等待首字</strong></div>
-                                <div><span>已用时间</span><strong data-workflow-stream-elapsed>0:00</strong></div>
-                                <div><span>输入用量</span><strong data-workflow-stream-usage>待估算</strong></div>
-                            </aside>
-                        </div>
-                        <footer class="desktop-workflow-stream-footer">
-                            <span data-workflow-stream-position>等待模型开始书写</span>
-                            <span data-workflow-stream-model></span>
-                        </footer>
-                    </section>
-
-                    <section class="desktop-workflow-lock-board is-active-run" data-workflow-active-lock-board hidden aria-label="当前运行的创作锁">
-                        <header class="desktop-workflow-lock-board-header">
-                            <div>
-                                <p class="desktop-section-kicker">Active Locks</p>
-                                <strong>当前运行 · 创作锁</strong>
-                                <p class="desktop-muted" data-workflow-active-lock-note>与启动区同一套锁。保存后对后续生成、审查、续写与重写生效。</p>
-                            </div>
-                            <div class="desktop-workflow-lock-board-actions">
-                                <button type="button" class="desktop-mini-action" data-workflow-active-lock-add="direction">+ 倾向</button>
-                                <button type="button" class="desktop-mini-action" data-workflow-active-lock-add="exclusion">+ 排除</button>
-                                <button type="button" class="desktop-primary-action" data-workflow-active-lock-save>保存到当前运行</button>
-                            </div>
-                        </header>
-                        <div class="desktop-workflow-lock-list" data-workflow-active-lock-list></div>
-                        <details class="desktop-workflow-quality-targets" data-workflow-active-quality-targets open>
-                            <summary>质量锁 / 软指标（当前运行）</summary>
-                            <div class="desktop-workflow-field-grid">
-                                <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-active-dialogue-ratio-enabled><span>启用对话比例软指标</span></label>
-                                <label><span>对话比例下限 %</span><input data-workflow-active-dialogue-ratio-min type="number" min="0" max="100" step="1" value="25"></label>
-                                <label><span>对话比例上限 %</span><input data-workflow-active-dialogue-ratio-max type="number" min="0" max="100" step="1" value="35"></label>
-                                <label><span>技术说明腔</span>
-                                    <select data-workflow-active-technical-register-mode>
-                                        <option value="avoid">软锁避免</option>
-                                        <option value="off">关闭检测</option>
-                                        <option value="allow">允许说明腔</option>
-                                    </select>
-                                </label>
-                                <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-active-technical-register-locked><span>技术说明腔硬锁</span></label>
-                                <label class="desktop-workflow-toggle"><input type="checkbox" data-workflow-active-plan-outcome-locked><span>锁定计划必达</span></label>
-                            </div>
-                        </details>
-                        <p class="desktop-modal-status" data-workflow-active-lock-status aria-live="polite"></p>
-                    </section>
-                    <dialog class="desktop-workflow-assembly-dialog" data-workflow-assembly-dialog aria-labelledby="workflow-assembly-title">
-                        <header class="desktop-workflow-assembly-header">
-                            <div>
-                                <p class="desktop-section-kicker">Chapter Assembly</p>
-                                <h2 id="workflow-assembly-title">章节装配预览</h2>
-                                <p data-workflow-assembly-meta>按叙事章节整理场景后再回流；确认前不写入项目。</p>
-                            </div>
-                            <button class="desktop-icon-button" type="button" data-workflow-assembly-close aria-label="关闭">×</button>
-                        </header>
-                        <div class="desktop-workflow-assembly-body" data-workflow-assembly-body></div>
-                        <footer class="desktop-workflow-assembly-actions">
-                            <p class="desktop-reader-hint" data-workflow-assembly-status aria-live="polite"></p>
-                            <button class="desktop-secondary-action" type="button" data-workflow-assembly-reset>恢复默认装配</button>
-                            <button class="desktop-secondary-action" type="button" data-workflow-assembly-close>取消</button>
-                            <button class="desktop-primary-action" type="button" data-workflow-assembly-confirm>确认转入写作区</button>
-                        </footer>
-                    </dialog>
-                    <div class="desktop-workflow-stage-actions" data-workflow-stage-actions hidden></div>
-                    <div class="desktop-workflow-steps" data-workflow-steps></div>
-                    <section class="desktop-workflow-graph" data-workflow-graph aria-label="只读工作流图" hidden></section>
-                    <div class="desktop-workflow-artifacts" data-workflow-artifacts></div>
-                    <details class="desktop-workflow-events-details" data-workflow-events-details>
-                        <summary data-workflow-events-summary>
-                            <span class="desktop-workflow-events-title">诊断记录</span>
-                            <span class="desktop-workflow-events-count" data-workflow-events-count></span>
-                        </summary>
-                        <div class="desktop-workflow-events" data-workflow-events></div>
-                    </details>
-                </section>
-</div></details>
-            </section>

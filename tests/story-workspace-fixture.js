@@ -11,7 +11,7 @@ const repairText = '苏晚望向对岸。废弃的灯塔亮了三次，钟声却
 const source = '凌晨两点，旧港亮起了蓝色灯号。苏晚沿着石阶走下去，海水在最后一级台阶前停住。';
 const projects = ['story-harbor', 'story-mountain'];
 
-function scriptedReply(action) {
+function scriptedReply(action, context = {}) {
     if (action === 'draft') return prose;
     if (action === 'repair') return repairText;
     if (action === 'prepare') return JSON.stringify({ decisions: [
@@ -19,12 +19,12 @@ function scriptedReply(action) {
         { title: '藏信：让秘密继续发酵', action: '她藏起信件，假装相信摆渡人的警告。', cost: '错过当晚唯一的渡船。', consequence: '次日有人来索取她没有承认见过的信。', beats: ['藏信', '试探', '目送渡船'] },
         { title: '点灯：主动承担危险', action: '苏晚点亮旧港信号灯，向对岸发出回应。', cost: '暴露自己的位置，牵连守港人。', consequence: '沉默多年的灯塔给出回应。', beats: ['听见警告', '决定点灯', '等待回应'] }
     ] });
-    const quote = action === 'extract' ? '旧港亮起了蓝色灯号' : '废弃的灯塔亮了三次';
-    const text = action === 'extract' ? source : prose;
+    const text = context.candidate || context.source || (action === 'extract' ? source : prose);
+    const quote = ['废弃的灯塔亮了三次', '旧港亮起了蓝色灯号'].find(value => text.includes(value)) || text.slice(0, Math.min(20, text.length));
     const start = text.indexOf(quote);
     return JSON.stringify({ findings: action === 'extract' ? [] : [{ kind: 'craft', message: '钟停了是明确的异变；可以保留原因未明的悬念。', quote, start, end: start + quote.length, suggestion: '保留观察，不替人物解释。' }], knowledge: [
-        { kind: 'world', text: action === 'extract' ? '旧港曾出现蓝色灯号。' : '废弃灯塔在此夜亮了三次。', certainty: 'explicit', character: '', quote, start, end: start + quote.length },
-        ...(action === 'extract' ? [] : [{ kind: 'belief', text: '摆渡人认为今晚不该点灯。', character: '摆渡人', certainty: 'claim', quote: '今晚别点灯。', start: text.indexOf('今晚别点灯。'), end: text.indexOf('今晚别点灯。') + '今晚别点灯。'.length }])
+        { kind: 'world', text: quote.includes('旧港') ? '旧港曾出现蓝色灯号。' : '废弃灯塔在此夜亮了三次。', certainty: 'explicit', character: '', quote, start, end: start + quote.length },
+        ...(action === 'extract' || !text.includes('今晚别点灯。') ? [] : [{ kind: 'belief', text: '摆渡人认为今晚不该点灯。', character: '摆渡人', certainty: 'claim', quote: '今晚别点灯。', start: text.indexOf('今晚别点灯。'), end: text.indexOf('今晚别点灯。') + '今晚别点灯。'.length }])
     ] });
 }
 
@@ -51,7 +51,8 @@ async function startFixture() {
         const plan = plans.shift() || {};
         if (plan.error) return sendJson(400, { error: { message: '本地验收：计划中的生成失败', type: 'fixture_failure' } });
         if (!action) return sendJson(400, { error: { message: 'Missing STORY_ACTION marker' } });
-        const text = plan.text ?? scriptedReply(action);
+        const context = JSON.parse(prompt.slice(prompt.lastIndexOf('\n') + 1));
+        const text = plan.text ?? scriptedReply(action, context);
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }); res.flushHeaders();
         const emit = content => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`);
         const split = Math.max(1, Math.floor(text.length / 2)); emit(text.slice(0, split));
