@@ -50,4 +50,4 @@
 - [x] Independent whole-change review; resolve material findings with targeted regressions.
 - [x] Run lint and maintained tests. Retired UI tests must be explicitly separated, not silently skipped to hide unrelated failures.
 - [x] Integrate committed work into main; build fresh release; isolated packaged smoke and source match; update launcher.
-- [ ] Save handoff, commit local final state, archive managed worktree when integrated. Do not push or shut down.
+- [x] Save handoff and commit local final state. Attempted managed-worktree archival after verifying integration and copying ignored evidence; the app refuses removal of its primary checkout, so retain the clean worktree. No push or shutdown.
