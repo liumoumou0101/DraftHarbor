@@ -1,6 +1,7 @@
 const assert = require('assert/strict');
 const { startFixture, prose, repairText, source } = require('./story-workspace-fixture');
 const projectService = require('../desktop/services/project-service');
+const settingsService = require('../desktop/services/settings-service');
 
 (async () => {
     const fixture = await startFixture();
@@ -28,6 +29,11 @@ const projectService = require('../desktop/services/project-service');
     async function action(name, extra = {}) { await api('/start', mutation({ action: name, ...extra })); await waitJob(); assert.equal(session.job.status, 'completed', session.job.error); }
     async function control(value) { await fetch(fixture.controlUrl, { method: 'POST', body: JSON.stringify(value) }); }
     try {
+        const settings = await settingsService.readSettings(fixture.dataRoot);
+        await settingsService.updateSettings(fixture.dataRoot, {
+            providerProfiles: [{ ...settings.providerSettings, id: 'workflow-fixture', name: '工作流验收', model: 'workflow-loopback-fixture' }],
+            workflowGeneration: { providerProfileId: 'workflow-fixture' }
+        });
         await api('/create', { projectId, sceneId: 'scene-1', brief: { intent: '苏晚发现父亲留下的信，保持灯塔的秘密。' } });
         const id = session.id;
         await api('/update', mutation({ brief: { ...session.brief, boundaries: '不解释灯塔发光的原因。' } }));
@@ -68,6 +74,23 @@ const projectService = require('../desktop/services/project-service');
         let project = (await projectService.openProject(fixture.dataRoot, projectId)).project;
         assert.equal(project.scenes.find(scene => scene.id === 'scene-1').content, repaired);
         const adoption = session.adoptions[session.adoptions.length - 1];
+        assert.equal(session.source.text, repaired, 'adoption reconciles the saved source');
+        await action('review');
+        candidate = session.candidates.find(value => value.id === session.activeCandidateId);
+        const findings = candidate.review.findings;
+        await control({ text: JSON.stringify({ findings: [], knowledge: [{ kind: 'reader', certainty: 'explicit', text: '苏晚尚未拆信。', quote: '她没有拆开' }] }) });
+        await action('extract');
+        candidate = session.candidates.find(value => value.id === session.activeCandidateId);
+        assert.deepEqual(candidate.review.findings, findings, 'knowledge extraction preserves review findings');
+        await api('/update', mutation({ candidateText: `${repaired}\n苏晚收起信封。` }));
+        candidate = session.candidates.find(value => value.id === session.activeCandidateId);
+        assert.equal(candidate.stale, false, 'editing an adopted candidate uses the current saved source');
+        await api('/adopt', mutation({ candidateId: candidate.id, acceptedKnowledgeIds: [] }));
+        const secondAdoption = session.adoptions.at(-1);
+        const restored = await api('/undo', mutation({ adoptionId: secondAdoption.id }));
+        assert.equal(session.source.text, repaired);
+        assert.equal(restored.knowledge.find(item => item.id === knowledge[0].id).status, 'accepted', 'undo restores earlier evidence provenance');
+        project = (await projectService.openProject(fixture.dataRoot, projectId)).project;
         const otherText = `${project.scenes.find(scene => scene.id === 'scene-2').content}\n这行是另一场景的手写修改。`;
         project.scenes.find(scene => scene.id === 'scene-2').content = otherText;
         await projectService.saveProject(fixture.dataRoot, project);
@@ -85,8 +108,11 @@ const projectService = require('../desktop/services/project-service');
         await projectService.saveProject(fixture.dataRoot, project);
         await api('/adopt', mutation({ candidateId: candidate.id, acceptedKnowledgeIds: [] }), 409);
         assert.equal((await projectService.openProject(fixture.dataRoot, projectId)).project.scenes.find(scene => scene.id === session.sceneId).content, '作者在生成后手写的新原文。', 'source conflict preserves author edits');
-        assert.ok(fixture.requests.length >= 5); assert.ok(fixture.requests.every(request => request.body.model === 'story-loopback-fixture'));
-        console.log('Story HTTP integration passed: persisted brief/candidate, optimistic/source conflict, project isolation, prepare/draft/exact repair/review/extract evidence, failure/cancel retention, adoption and scene-scoped undo, next scene.');
+        assert.ok(fixture.requests.length >= 5); assert.ok(fixture.requests.every(request => request.body.model === 'workflow-loopback-fixture'));
+        const effective = await reload();
+        assert.equal(effective.generation.profileId, 'workflow-fixture');
+        assert.equal(effective.generation.model, 'workflow-loopback-fixture');
+        console.log('Story HTTP integration passed: persisted brief/candidate, optimistic/source conflict, project isolation, configured workflow model, prepare/draft/exact repair/review/extract evidence, failure/cancel retention, continued revision after adoption and two-step scene-scoped undo, next scene.');
     } finally { await fixture.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 

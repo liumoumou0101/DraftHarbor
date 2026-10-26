@@ -5,6 +5,7 @@ const { projectDir } = require("../storage/library-paths");
 const { withProjectWriteLock } = require("../storage/project-write-lock");
 const bridge = require("./generation-bridge-service");
 const settings = require("./settings-service");
+const { resolveWorkflowProvider } = require("./workflow-provider-service");
 const artifacts = require("../storage/workflow-artifact-store");
 const runs = require("../storage/workflow-run-store-v2");
 const applications = require("./workflow-application-service");
@@ -39,14 +40,58 @@ const snapshot = (scene) => ({
 function candidate(s) {
   return s.candidates.find((c) => c.id === s.activeCandidateId);
 }
+const adoptionUpdatedAt = (a) => a.restoredUpdatedAt || a.appliedUpdatedAt;
+function matchesAdoption(s, a, scene) {
+  const c = s.candidates.find((item) => item.id === a.candidateId);
+  return !!(
+    scene && c && !a.undoneAt && a.status === "applied" &&
+    scene.updatedAt === adoptionUpdatedAt(a) &&
+    scene.content === c.text &&
+    scene.sourceRunId === s.id &&
+    scene.sourceArtifactId === c.id &&
+    scene.sourceRevisionId === c.id
+  );
+}
+function currentAdoption(s, c, project) {
+  const scene = project.scenes.find((x) => x.id === s.sceneId);
+  return c && s.adoptions.find(
+    (a) => a.candidateId === c.id && matchesAdoption(s, a, scene),
+  );
+}
 function createStorySessionService({
   generate,
   readSettings = settings.readSettings,
 } = {}) {
-  async function defaultGenerate({ prompt, signal, onToken, dataRoot }) {
+  async function generationRequest(dataRoot, prompt) {
     const saved = await readSettings(dataRoot);
-    const payload = { prompt };
-    const resolved = bridge.resolveGenerationRequest(saved, payload);
+    const workflow = resolveWorkflowProvider(saved, saved.workflowGeneration);
+    // The previous workflow default requested thinking; provider capabilities
+    // continue to decide whether that request is applicable to the model.
+    const payload = {
+      prompt,
+      profileId: workflow.config.profileId || "",
+      enableThinking: true,
+    };
+    return { payload, resolved: bridge.resolveGenerationRequest(saved, payload) };
+  }
+  async function generationMetadata(dataRoot) {
+    try {
+      const { resolved: { config } } = await generationRequest(dataRoot);
+      return {
+        providerId: config.provider,
+        profileId: config.profileId || "",
+        model: config.model,
+        enableThinking: !!config.enableThinking,
+      };
+    } catch (error) {
+      return {
+        providerId: "", profileId: "", model: "", enableThinking: true,
+        error: bridge.publicProviderError(error),
+      };
+    }
+  }
+  async function defaultGenerate({ prompt, signal, onToken, dataRoot }) {
+    const { payload, resolved } = await generationRequest(dataRoot, prompt);
     let text = "";
     await bridge.streamResolvedGeneration(
       resolved,
@@ -73,7 +118,8 @@ function createStorySessionService({
     return withProjectWriteLock(p, async () => {
       const project = (await projects.openProject(o.dataRoot, o.projectId))
         .project;
-      return fn(p, project);
+      const result = await fn(p, project);
+      return { ...result, generation: await generationMetadata(o.dataRoot) };
     });
   }
   async function read(p, o, project) {
@@ -100,9 +146,11 @@ function createStorySessionService({
     for (const c of s.candidates)
       c.stale =
         !!c.staleReason ||
-        c.sourceDigest !== d.digest(scene?.content || "") ||
+        (!currentAdoption(s, c, project) && (
+          c.sourceDigest !== d.digest(scene?.content || "") ||
+          c.sourceUpdatedAt !== scene?.updatedAt
+        )) ||
         c.briefDigest !== d.digest(JSON.stringify(s.brief)) ||
-        c.sourceUpdatedAt !== scene?.updatedAt ||
         c.selectedDecisionId !== s.selectedDecisionId;
   }
   async function memory(p, project) {
@@ -120,7 +168,7 @@ function createStorySessionService({
             status:
               scene &&
               d.digest(scene.content || "") === k.source.digest &&
-              scene.updatedAt === a.appliedUpdatedAt
+              matchesAdoption(s, a, scene)
                 ? "accepted"
                 : "stale",
           });
@@ -133,7 +181,10 @@ function createStorySessionService({
     stale(s, project);
     const knowledge = await memory(p, project);
     for (const c of s.candidates)
-      if (c.memoryDigest && c.memoryDigest !== memoryDigest(knowledge))
+      if (
+        c.memoryDigest && c.memoryDigest !== memoryDigest(knowledge) &&
+        !currentAdoption(s, c, project)
+      )
         c.stale = true;
     return {
       ok: true,
@@ -144,6 +195,7 @@ function createStorySessionService({
   }
   async function recover(p, s, project) {
     let changed = false;
+    let sourceChanged = false;
     for (const a of s.adoptions.filter((x) => x.status === "pending")) {
       const record = await applicationStore.readApplicationRecord(
         p,
@@ -158,7 +210,9 @@ function createStorySessionService({
         scene.sourceRunId === s.id &&
         scene.sourceArtifactId === c.id &&
         scene.sourceRevisionId === c.id &&
-        scene.content === c.text
+        scene.content === c.text &&
+        (!adoptionUpdatedAt(a) || scene.updatedAt === adoptionUpdatedAt(a)) &&
+        (record?.status !== "applied" || Date.parse(scene.updatedAt) <= Date.parse(record.updatedAt))
       ) {
         a.status = "applied";
         s.status = "adopted";
@@ -182,7 +236,39 @@ function createStorySessionService({
         changed = true;
       }
     }
+    const scene = project.scenes.find((x) => x.id === s.sceneId);
+    for (const a of s.adoptions.filter((x) => x.undoIntent && x.undoneAt)) {
+      if (
+        scene && scene.updatedAt === a.undoIntent.updatedAt &&
+        scene.content === a.beforeScene.content &&
+        scene.sourceRunId === a.beforeScene.sourceRunId &&
+        scene.sourceArtifactId === a.beforeScene.sourceArtifactId &&
+        scene.sourceRevisionId === a.beforeScene.sourceRevisionId
+      ) {
+        // The restored version has a new write time. Carry only this exact
+        // predecessor's provenance forward, leaving its original receipt intact.
+        const prior = s.adoptions.find(
+          (x) => x.id !== a.id && matchesAdoption(s, x, a.beforeScene),
+        );
+        if (prior && prior.restoredUpdatedAt !== scene.updatedAt) {
+          prior.restoredUpdatedAt = scene.updatedAt;
+          changed = true;
+        }
+      }
+    }
+    if (scene && (
+      s.source.digest !== d.digest(scene.content || "") ||
+      s.source.updatedAt !== scene.updatedAt
+    )) {
+      s.source = snapshot(scene);
+      sourceChanged = true;
+    }
     if (changed) await save(p, s);
+    // A writer save changes the scene version, not the author's session edits.
+    // Keep optimistic session revisions usable for explicit refresh/revise;
+    // candidate writes still validate the exact live scene independently.
+    else if (sourceChanged) await store.write(p, s);
+    return changed;
   }
   async function create(p, project, o) {
     store.validId(o.sceneId);
@@ -309,7 +395,11 @@ function createStorySessionService({
     return locked(o, async (p, project) => {
       const s = await read(p, o, project);
       expected(o, s);
-      if (o.brief !== undefined) s.brief = d.brief({ ...s.brief, ...o.brief });
+      if (o.brief !== undefined) {
+        const next = d.brief({ ...s.brief, ...o.brief });
+        if (next.intent !== s.brief.intent) s.selectedDecisionId = "";
+        s.brief = next;
+      }
       if (o.selectedDecisionId !== undefined) {
         if (
           o.selectedDecisionId &&
@@ -325,12 +415,20 @@ function createStorySessionService({
       }
       if (o.candidateText !== undefined) {
         const parent = candidate(s);
+        const basis = currentAdoption(s, parent, project)
+          ? {
+            ...parent,
+            sourceDigest: s.source.digest,
+            sourceUpdatedAt: s.source.updatedAt,
+            memoryDigest: memoryDigest(await memory(p, project)),
+          }
+          : parent || {};
         addCandidate(
           s,
           o.candidateText,
           "manual",
           parent?.id || "",
-          parent || {},
+          basis,
         );
       }
       await save(p, s);
@@ -412,7 +510,7 @@ function createStorySessionService({
         const parent = candidate(s);
         if (
           parent.stale ||
-          (parent.memoryDigest &&
+          (parent.memoryDigest && !currentAdoption(s, parent, project) &&
             parent.memoryDigest !== memoryDigest(await memory(p, project)))
         )
           throw conflict(
@@ -545,7 +643,19 @@ function createStorySessionService({
             candidateId: c?.id || "",
             digest: d.digest(assembled.text),
           };
-          const review = d.review(reply, assembled.text, source);
+          const previous = c ? c.review : s.sourceReview;
+          const preserveKnowledge = o.action === "review" && previous?.knowledgeOrigin === "extract";
+          const review = d.review({
+            findings: o.action === "extract" ? [] : reply.findings,
+            knowledge: preserveKnowledge ? [] : reply.knowledge,
+          }, assembled.text, source);
+          if (o.action === "extract") {
+            review.findings = previous?.findings || [];
+            review.knowledgeOrigin = "extract";
+          } else if (preserveKnowledge) {
+            review.knowledge = previous.knowledge;
+            review.knowledgeOrigin = "extract";
+          }
           if (c) c.review = review;
           else s.sourceReview = review;
         }
@@ -560,7 +670,9 @@ function createStorySessionService({
           ...job,
           status: controller.signal.aborted ? "cancelled" : "failed",
           partialText: "",
-          error: bridge.publicProviderError(error),
+          error: error.code === "story_conflict"
+            ? { code: error.code, message: error.message, status: 409 }
+            : bridge.publicProviderError(error),
         };
         await save(p, s);
       }).catch(() => {});
@@ -595,7 +707,7 @@ function createStorySessionService({
       if (
         c.stale ||
         c.staleReason ||
-        (c.memoryDigest &&
+        (c.memoryDigest && !currentAdoption(s, c, project) &&
           c.memoryDigest !== memoryDigest(await memory(p, project)))
       )
         throw conflict("候选依据已变化，过期候选不能采纳");
@@ -744,6 +856,7 @@ function createStorySessionService({
         (x) => x.id === s.sceneId,
       ).updatedAt;
       s.status = "adopted";
+      s.source = snapshot(project.scenes.find((x) => x.id === s.sceneId));
       await save(p, s);
       return response(p, s, project, { project });
     });
@@ -760,8 +873,10 @@ function createStorySessionService({
       if (
         a.status !== "applied" ||
         !scene ||
-        scene.updatedAt !== a.appliedUpdatedAt ||
+        scene.updatedAt !== adoptionUpdatedAt(a) ||
         scene.content !== c.text ||
+        scene.sourceRunId !== s.id ||
+        scene.sourceArtifactId !== c.id ||
         scene.sourceRevisionId !== c.id
       )
         throw conflict("场景在采纳后已被修改，不能撤回");
@@ -775,7 +890,7 @@ function createStorySessionService({
       project = (await projects.saveProject(o.dataRoot, project)).project;
       a.undoneAt = a.undoIntent.updatedAt;
       s.status = "draft";
-      await save(p, s);
+      if (!(await recover(p, s, project))) await save(p, s);
       return response(p, s, project, { project });
     });
   }

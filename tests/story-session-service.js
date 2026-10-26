@@ -308,7 +308,7 @@ const {
           ...args(),
           adoptionId: session.adoptions.at(-1).id,
         }),
-      /修改/,
+      /修改|变化/,
     );
     // Simulate crash after manuscript application but before session finalization.
     const stored = await store.read(made.projectPath, session.id);
@@ -317,6 +317,7 @@ const {
     project = (await projects.openProject(dataRoot, projectId)).project;
     const current = project.scenes.find((x) => x.id === sceneId);
     current.content = session.candidates.at(-1).text;
+    current.updatedAt = stored.adoptions.at(-1).appliedUpdatedAt;
     await projects.saveProject(dataRoot, project);
     session = (await service.getSession(args())).session;
     assert.strictEqual(session.adoptions.at(-1).status, "applied");
@@ -404,7 +405,7 @@ const {
     assert.strictEqual(fresh.stale, false);
     assert.deepStrictEqual(session.candidates.slice(0, -1).map(c => c.id), historyIds);
     assert.strictEqual(JSON.stringify(session.adoptions), adoptionRecords);
-    assert.ok(session.candidates.find(c => c.id === adoptedId).stale, 'old adopted candidate remains stale');
+    assert.equal(session.candidates.find(c => c.id === adoptedId).stale, false, 'the exact saved adoption remains usable without rebasing history');
     session = (await service.updateSession({ ...args(), candidateText: fresh.text + '。手写补充。' })).session;
     reply = '修改';
     held = new Promise(resolve => { release = resolve; });
