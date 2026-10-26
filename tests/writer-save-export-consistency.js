@@ -30,7 +30,7 @@ function fixture() {
     loadReaderFromProjectSnapshot: async () => {}, loadProjectLibrary: async () => {},
     triggerDownload: url => downloads.push(url)
   });
-  ['writer-core.js', 'writer-export.js', 'writer-prompts.js', 'writer-global-prompt.js'].forEach(name => vm.runInContext(source(name), context));
+  ['settings.js', 'writer-core.js', 'writer-export.js', 'writer-prompts.js', 'writer-global-prompt.js'].forEach(name => vm.runInContext(source(name), context));
   context.flushNativeEditorFields = () => { snapshot.sceneContents.s = editor.value; };
   context.normalizeNativeOrders = () => {};
   context.updateNativeStats = () => {};

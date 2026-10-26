@@ -14,10 +14,10 @@ function fixture(fail = false) {
         nativeEditorState: { snapshot }, settingsState, markNativeDirty() {}, setNativeSaveStatus() {},
         fetch: async (_url, options) => {
             requests.push(JSON.parse(options.body));
-            return { ok: !fail, json: async () => fail ? { ok: false, error: 'offline' } : { ok: true, settings: requests.at(-1) } };
+            return { ok: !fail, json: async () => fail ? { ok: false, error: 'offline' } : { ok: true, settings: { ...settingsState.settings, ...requests.at(-1).settings } } };
         }
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell/style-guard.js'), 'utf8'), context);
+    for (const file of ['settings.js', 'style-guard.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', file), 'utf8'), context);
     context.styleGuardElements = () => elements;
     context.renderStyleGuardRows = () => {};
     context.renderStyleGuardCount = () => {};

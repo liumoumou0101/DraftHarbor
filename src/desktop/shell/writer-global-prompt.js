@@ -1,3 +1,4 @@
+/* global beginSettingsMutation */
     function nativeGlobalPromptElements() {
         return {
             open: document.querySelector('[data-native-manage-global-prompt]'),
@@ -66,7 +67,9 @@
             return;
         }
         if (elements.status) elements.status.textContent = '正在保存...';
+        let release;
         try {
+            release = beginSettingsMutation();
             const response = await fetch('/api/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -92,6 +95,8 @@
             setNativeSaveStatus(globalPrompt.enabled ? '用户全局创作指令已启用' : '用户全局创作指令已关闭', 'ok');
         } catch (error) {
             if (elements.status) elements.status.textContent = `保存失败：${error.message || error}`;
+        } finally {
+            if (release) release();
         }
     }
 

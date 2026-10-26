@@ -297,7 +297,9 @@
 
     async function runSettingsStorageAction(endpoint, successMessage, reloadAfter = false) {
         setSettingsStatus('正在处理存储位置...', 'info');
+        let release;
         try {
+            release = beginSettingsMutation();
             const response = await fetch(endpoint, { method: 'POST' });
             const result = await response.json().catch(() => ({}));
             if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
@@ -306,6 +308,7 @@
                 return;
             }
             if (reloadAfter) {
+                release();
                 await loadSettings();
                 await loadProjectLibrary();
                 await loadRecoveryList();
@@ -315,6 +318,8 @@
             renderSettingsCategorySummaries();
         } catch (error) {
             setSettingsStatus(`操作失败：${error.message || error}`, 'error');
+        } finally {
+            if (release) release();
         }
     }
 
@@ -734,43 +739,46 @@
     }
 
     async function saveCompendiumAgentApiProfile() {
-        const elements = settingsElements();
-        const existing = selectedCompendiumAgentProfile();
-        const provider = elements.compendiumAgentApiProvider ? elements.compendiumAgentApiProvider.value : 'deepseek';
-        const endpoint = elements.compendiumAgentApiEndpoint ? elements.compendiumAgentApiEndpoint.value.trim() : '';
-        const model = selectedModelFromPick(elements.agentModelPick, elements.compendiumAgentApiModel);
-        const apiKey = elements.compendiumAgentApiKey ? elements.compendiumAgentApiKey.value.trim() : '';
-        if (!endpoint) throw new Error('请填写 API Endpoint');
-        if (!model) throw new Error('请填写模型名称');
-        if (!apiKey && !(existing && existing.hasApiKey)) throw new Error('请填写 API Key');
-        const profileId = (existing && existing.id) || `compendium-agent-${Date.now()}`;
-        const profileResponse = await fetch('/api/settings/provider-profiles', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ profile: { id: profileId, name: (existing && existing.name) || `资料库管家 · ${settingsProviderLabel(provider)}`, provider, endpoint, model, apiKey } })
-        });
-        const profileResult = await profileResponse.json().catch(() => ({}));
-        if (!profileResponse.ok || !profileResult.ok) throw new Error(profileResult.error || `HTTP ${profileResponse.status}`);
-        settingsState.settings = normalizeDesktopSettings(profileResult.settings || {});
-        settingsState.runtimeProviderProfiles = profileResult.runtimeProviderProfiles || null;
-        const current = normalizeDesktopSettings(settingsState.settings || {});
-        const settingsResponse = await fetch('/api/settings', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ settings: { compendiumAgent: {
-                ...(current.compendiumAgent || {}),
-                enabled: true,
-                providerProfileId: profileId,
-                model: '',
-                maxCardsPerRun: elements.compendiumAgentMaxCards ? Number(elements.compendiumAgentMaxCards.value) : 30
-            } } })
-        });
-        const settingsResult = await settingsResponse.json().catch(() => ({}));
-        if (!settingsResponse.ok || !settingsResult.ok) throw new Error(settingsResult.error || `HTTP ${settingsResponse.status}`);
-        settingsState.settings = normalizeDesktopSettings(settingsResult.settings || {});
-        settingsState.runtimeProviderProfiles = settingsResult.runtimeProviderProfiles || settingsState.runtimeProviderProfiles;
-        setSettingsStatus('资料库管家专用 API 已保存并启用', 'ok');
-        setCompendiumAgentApiStatus('已保存。资料库管家现在使用这组专用 API。', 'ok');
-        renderSettingsForm();
-        renderWriterModelControl();
+        const release = beginSettingsMutation();
+        try {
+            const elements = settingsElements();
+            const existing = selectedCompendiumAgentProfile();
+            const provider = elements.compendiumAgentApiProvider ? elements.compendiumAgentApiProvider.value : 'deepseek';
+            const endpoint = elements.compendiumAgentApiEndpoint ? elements.compendiumAgentApiEndpoint.value.trim() : '';
+            const model = selectedModelFromPick(elements.agentModelPick, elements.compendiumAgentApiModel);
+            const apiKey = elements.compendiumAgentApiKey ? elements.compendiumAgentApiKey.value.trim() : '';
+            if (!endpoint) throw new Error('请填写 API Endpoint');
+            if (!model) throw new Error('请填写模型名称');
+            if (!apiKey && !(existing && existing.hasApiKey)) throw new Error('请填写 API Key');
+            const profileId = (existing && existing.id) || `compendium-agent-${Date.now()}`;
+            const profileResponse = await fetch('/api/settings/provider-profiles', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profile: { id: profileId, name: (existing && existing.name) || `资料库管家 · ${settingsProviderLabel(provider)}`, provider, endpoint, model, apiKey } })
+            });
+            const profileResult = await profileResponse.json().catch(() => ({}));
+            if (!profileResponse.ok || !profileResult.ok) throw new Error(profileResult.error || `HTTP ${profileResponse.status}`);
+            settingsState.settings = normalizeDesktopSettings(profileResult.settings || {});
+            settingsState.runtimeProviderProfiles = profileResult.runtimeProviderProfiles || null;
+            const current = normalizeDesktopSettings(settingsState.settings || {});
+            const settingsResponse = await fetch('/api/settings', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ settings: { compendiumAgent: {
+                    ...(current.compendiumAgent || {}),
+                    enabled: true,
+                    providerProfileId: profileId,
+                    model: '',
+                    maxCardsPerRun: elements.compendiumAgentMaxCards ? Number(elements.compendiumAgentMaxCards.value) : 30
+                } } })
+            });
+            const settingsResult = await settingsResponse.json().catch(() => ({}));
+            if (!settingsResponse.ok || !settingsResult.ok) throw new Error(settingsResult.error || `HTTP ${settingsResponse.status}`);
+            settingsState.settings = normalizeDesktopSettings(settingsResult.settings || {});
+            settingsState.runtimeProviderProfiles = settingsResult.runtimeProviderProfiles || settingsState.runtimeProviderProfiles;
+            setSettingsStatus('资料库管家专用 API 已保存并启用', 'ok');
+            setCompendiumAgentApiStatus('已保存。资料库管家现在使用这组专用 API。', 'ok');
+            renderSettingsForm();
+            renderWriterModelControl();
+        } finally { release(); }
     }
 
     async function testCompendiumAgentApiProfile() {
@@ -812,44 +820,50 @@
     }
 
     async function saveProviderProfile() {
-        const elements = settingsElements();
-        const profile = {
-            id: profileEditState.editingId || undefined,
-            name: elements.profileName ? elements.profileName.value.trim() : '',
-            provider: elements.profileProvider ? elements.profileProvider.value : 'deepseek',
-            endpoint: elements.profileEndpoint ? elements.profileEndpoint.value.trim() : '',
-            model: selectedModelFromPick(elements.profileModelPick, elements.profileModel),
-            apiKey: elements.profileApiKey ? elements.profileApiKey.value : ''
-        };
-        const response = await fetch('/api/settings/provider-profiles', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ profile })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
-        settingsState.settings = normalizeDesktopSettings(result.settings || {});
-        settingsState.runtimeProviderProfiles = result.runtimeProviderProfiles || null;
-        closeProviderProfileEditor();
-        fillSettingsProfileSelects();
-        setSettingsStatus('配置组已保存', 'ok');
-        renderWriterModelControl();
+        const release = beginSettingsMutation();
+        try {
+            const elements = settingsElements();
+            const profile = {
+                id: profileEditState.editingId || undefined,
+                name: elements.profileName ? elements.profileName.value.trim() : '',
+                provider: elements.profileProvider ? elements.profileProvider.value : 'deepseek',
+                endpoint: elements.profileEndpoint ? elements.profileEndpoint.value.trim() : '',
+                model: selectedModelFromPick(elements.profileModelPick, elements.profileModel),
+                apiKey: elements.profileApiKey ? elements.profileApiKey.value : ''
+            };
+            const response = await fetch('/api/settings/provider-profiles', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profile })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+            settingsState.settings = normalizeDesktopSettings(result.settings || {});
+            settingsState.runtimeProviderProfiles = result.runtimeProviderProfiles || null;
+            closeProviderProfileEditor();
+            fillSettingsProfileSelects();
+            setSettingsStatus('配置组已保存', 'ok');
+            renderWriterModelControl();
+        } finally { release(); }
     }
 
     async function deleteProviderProfile() {
         if (!profileEditState.editingId) return;
-        const response = await fetch('/api/settings/delete-provider-profile', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ profileId: profileEditState.editingId })
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
-        settingsState.settings = normalizeDesktopSettings(result.settings || {});
-        settingsState.runtimeProviderProfiles = result.runtimeProviderProfiles || null;
-        closeProviderProfileEditor();
-        setSettingsStatus('配置组已删除', 'ok');
-        renderWriterModelControl();
+        const release = beginSettingsMutation();
+        try {
+            const response = await fetch('/api/settings/delete-provider-profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profileId: profileEditState.editingId })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+            settingsState.settings = normalizeDesktopSettings(result.settings || {});
+            settingsState.runtimeProviderProfiles = result.runtimeProviderProfiles || null;
+            closeProviderProfileEditor();
+            setSettingsStatus('配置组已删除', 'ok');
+            renderWriterModelControl();
+        } finally { release(); }
     }
 
     async function testProviderProfile(profileId) {
@@ -935,6 +949,8 @@
     function collectSettingsForm() {
         const elements = settingsElements();
         const current = normalizeDesktopSettings(settingsState.settings);
+        const workflow = current.workflowGeneration || {};
+        const workflowProfileId = (elements.workflowProfile ? elements.workflowProfile.value : workflow.providerProfileId) || 'inherit';
         const mode = elements.mode ? elements.mode.value : 'local';
         const endpoint = elements.endpoint ? elements.endpoint.value.trim() : '';
         const model = selectedModelFromPick(elements.modelPick, elements.model);
@@ -961,7 +977,8 @@
                 content: elements.globalPrompt ? elements.globalPrompt.value.trim() : ''
             },
             workflowGeneration: {
-                providerProfileId: elements.workflowProfile ? elements.workflowProfile.value : ((current.workflowGeneration || {}).providerProfileId || 'inherit')
+                providerProfileId: workflowProfileId,
+                model: workflowProfileId === (workflow.providerProfileId || 'inherit') ? (workflow.model || '') : ''
             },
             compendiumAgent: {
                 enabled: elements.compendiumAgentEnabled ? !!elements.compendiumAgentEnabled.checked : !!(current.compendiumAgent && current.compendiumAgent.enabled),
@@ -1008,8 +1025,25 @@
         renderSettingsModelOptions(provider);
     }
 
+    function settingsMutationBusy() {
+        return !!(settingsState.loading || settingsState.saving || settingsState.mutationPending);
+    }
+
+    function beginSettingsMutation() {
+        if (settingsMutationBusy()) throw new Error('设置正在读取或保存，请稍后再试。');
+        const owner = {};
+        settingsState.mutationPending = owner;
+        return () => {
+            if (settingsState.mutationPending === owner) settingsState.mutationPending = null;
+        };
+    }
+
     async function loadSettings() {
         if (settingsState.loading && settingsState.loadPromise) return settingsState.loadPromise;
+        if (settingsState.saving || settingsState.mutationPending) {
+            setSettingsStatus('设置正在保存，请稍后刷新。', 'info');
+            return settingsState.settings;
+        }
         settingsState.loading = true;
         setSettingsStatus('正在读取设置...', 'info');
         renderSettingsForm();
@@ -1052,7 +1086,12 @@
 
     async function saveSettings(event) {
         if (event) event.preventDefault();
+        if (settingsMutationBusy()) {
+            setSettingsStatus('设置正在读取或保存，请稍后再试。', 'info');
+            return false;
+        }
         const nextSettings = collectSettingsForm();
+        const release = beginSettingsMutation();
         settingsState.saving = true;
         setSettingsStatus('正在保存设置...', 'info');
         renderSettingsForm();
@@ -1080,6 +1119,7 @@
             setSettingsStatus(`保存失败：${error.message || error}`, 'error');
         } finally {
             settingsState.saving = false;
+            release();
             renderSettingsForm();
             renderWriterModelControl();
             renderNativeGeneration();
@@ -1087,11 +1127,16 @@
     }
 
     async function saveWriterGenerationDefaults(patch) {
+        if (settingsMutationBusy()) {
+            setNativeSaveStatus('设置正在读取或保存，请稍后再试。', 'info');
+            return false;
+        }
         const current = normalizeDesktopSettings(settingsState.settings || {});
         const defaults = {
             ...(current.generationDefaults || {}),
             ...(patch || {})
         };
+        const release = beginSettingsMutation();
         try {
             const response = await fetch('/api/settings', {
                 method: 'POST',
@@ -1113,6 +1158,8 @@
             console.warn('Failed to save writer generation defaults:', error);
             setNativeSaveStatus(`生成参数保存失败：${error.message || error}`, 'error');
             renderWriterModelControl();
+        } finally {
+            release();
         }
     }
 

@@ -1,0 +1,100 @@
+const assert = require('assert/strict');
+const { chromium } = require('playwright');
+const settingsService = require('../desktop/services/settings-service');
+const { startFixture } = require('./story-workspace-fixture');
+
+(async () => {
+    const fixture = await startFixture();
+    let browser;
+    try {
+        const original = await settingsService.readSettings(fixture.dataRoot);
+        await settingsService.updateProviderProfile(fixture.dataRoot, { id: 'alternate', name: '另一写作连接', provider: 'openai-compatible', endpoint: original.providerSettings.endpoint, model: 'alternate-default', apiKey: 'fixture-alternate' });
+        browser = await chromium.launch({ headless: true });
+        const page = await browser.newPage();
+        await page.route('**/desktop/fragments/workflow.html', async route => {
+            await new Promise(resolve => setTimeout(resolve, 250));
+            await route.continue();
+        });
+        const errors = [], patches = [];
+        page.on('pageerror', error => errors.push(error.message));
+        page.on('request', request => { if (request.url().endsWith('/api/settings') && request.method() === 'POST') patches.push(request.postDataJSON()); });
+        await page.goto(fixture.appUrl, { waitUntil: 'domcontentloaded' });
+        await page.locator('[data-project-continue]').first().click();
+        await page.locator('[data-view-target="workflow"]').click();
+        await page.locator('[data-story-field="intent"]').fill('保留我的创作方向。');
+        await page.evaluate(() => { document.querySelector('[data-settings-api-key]').value = 'unsaved-key-must-survive'; });
+        await page.locator('[data-story-model-toggle]').click({ timeout: 2000 });
+        await page.locator('[data-story-model-profile]').selectOption('alternate');
+        await page.locator('[data-story-model-choice]').selectOption('__custom__');
+        await page.locator('[data-story-model-custom]').fill('story-custom-v2');
+        await page.locator('[data-story-model-apply]').click();
+        await page.locator('[data-story-model-panel]').waitFor({ state: 'hidden' });
+        assert.match(await page.locator('[data-story-model]').textContent(), /story-custom-v2/);
+        assert.deepEqual(patches[0], { settings: { workflowGeneration: { providerProfileId: 'alternate', model: 'story-custom-v2' } } });
+        assert.equal(await page.locator('[data-story-field="intent"]').inputValue(), '保留我的创作方向。');
+        assert.equal(await page.locator('[data-settings-api-key]').inputValue(), 'unsaved-key-must-survive', 'quick model selection must not rerender unrelated unsaved settings');
+        assert.equal(await page.locator('[data-settings-workflow-profile]').inputValue(), 'alternate', 'full settings save must see the confirmed workflow connection');
+        const saved = await settingsService.readSettings(fixture.dataRoot);
+        assert.equal(saved.workflowGeneration.model, 'story-custom-v2');
+        assert.equal(saved.providerSettings.model, original.providerSettings.model, 'writer default must remain unchanged');
+        await page.locator('[data-story-action="draft"]').click();
+        await page.locator('[data-story-prose]').waitFor({ state: 'visible' });
+        assert.equal(fixture.requests.at(-1).body.model, 'story-custom-v2', 'next generation uses the chosen model');
+
+        await page.reload();
+        await page.locator('[data-story-model-toggle]').click();
+        await page.waitForFunction(() => document.querySelector('[data-story-model-profile]').value === 'alternate');
+        assert.equal(await page.locator('[data-story-model-choice]').inputValue(), '__custom__');
+        assert.equal(await page.locator('[data-story-model-custom]').inputValue(), 'story-custom-v2', 'unlisted model IDs survive reload');
+        await page.locator('[data-story-model-profile]').selectOption('inherit');
+        assert.equal(await page.locator('[data-story-model-choice]').inputValue(), '', 'changing connection clears the other connection model override');
+        await page.route('**/api/settings', async route => {
+            if (route.request().method() === 'POST') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: '测试保存失败' }) });
+            return route.continue();
+        });
+        await page.locator('[data-story-model-apply]').click();
+        await page.waitForFunction(() => document.querySelector('[data-story-model-status]').textContent.includes('测试保存失败'));
+        assert.equal(await page.locator('[data-story-model-panel]').isVisible(), true);
+        assert.match(await page.locator('[data-story-model]').textContent(), /story-custom-v2/, 'failed save keeps the effective model label');
+        assert.equal((await settingsService.readSettings(fixture.dataRoot)).workflowGeneration.providerProfileId, 'alternate');
+        await page.unroute('**/api/settings');
+        await page.route('**/api/settings', async route => {
+            if (route.request().method() === 'POST') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+            return route.continue();
+        });
+        await page.locator('[data-story-model-apply]').click();
+        await page.waitForFunction(() => document.querySelector('[data-story-model-status]').textContent.includes('未收到保存结果'));
+        assert.equal(await page.locator('[data-story-model-panel]').isVisible(), true, 'an incomplete success response cannot falsely confirm a model');
+        await page.unroute('**/api/settings');
+        await page.locator('[data-story-model-apply]').click();
+        await page.locator('[data-story-model-panel]').waitFor({ state: 'hidden' });
+        assert.deepEqual((await settingsService.readSettings(fixture.dataRoot)).workflowGeneration, { providerProfileId: 'inherit', model: '' });
+        await page.locator('[data-story-model-toggle]').click();
+        await page.locator('[data-story-model-profile]').press('Escape');
+        await page.locator('[data-story-model-panel]').waitFor({ state: 'hidden' });
+        fixture.plans.push({ hold: true });
+        await page.locator('[data-story-go="prepare"]').click();
+        await page.locator('[data-story-action="draft"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-story-partial]').textContent.length > 0);
+        assert.equal(fixture.requests.at(-1).body.model, original.providerSettings.model);
+        await page.locator('[data-story-model-toggle]').click();
+        await page.locator('[data-story-model-choice]').selectOption('__custom__');
+        await page.locator('[data-story-model-custom]').fill('next-request-model');
+        await page.locator('[data-story-model-apply]').click();
+        await page.locator('[data-story-model-panel]').waitFor({ state: 'hidden' });
+        assert.equal(fixture.requests.at(-1).body.model, original.providerSettings.model, 'changing selection never mutates the already-running request');
+        await fetch(fixture.controlUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command: 'release' }) });
+        await page.waitForFunction(() => document.querySelector('[data-story-cancel]').hidden);
+        await page.locator('[data-story-go="prepare"]').click();
+        const startingNext = page.waitForResponse(response => response.url().endsWith('/api/story-sessions/start'));
+        await page.locator('[data-story-action="draft"]').click();
+        const nextJob = (await (await startingNext).json()).session.job.id;
+        await page.waitForFunction(id => window.StoryWorkspace.getSession()?.job?.id === id && window.StoryWorkspace.getSession().job.status === 'completed', nextJob);
+        assert.equal(fixture.requests.at(-1).body.model, 'next-request-model');
+        assert.deepEqual(errors, []);
+        console.log('Workflow model picker passed: scoped save, provider/model switching, generation, persistence, failure recovery and unsaved settings preservation.');
+    } finally {
+        if (browser) await browser.close();
+        await fixture.close();
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });

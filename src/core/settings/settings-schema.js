@@ -314,7 +314,8 @@
     function normalizeWorkflowGeneration(input = {}) {
         const source = input && typeof input === 'object' ? input : {};
         return {
-            providerProfileId: cleanString(source.providerProfileId || source.profileId, 'inherit') || 'inherit'
+            providerProfileId: cleanString(source.providerProfileId || source.profileId, 'inherit') || 'inherit',
+            model: cleanString(source.model)
         };
     }
 

@@ -1,3 +1,4 @@
+/* global beginSettingsMutation */
     let styleGuardDraft = null;
     let styleGuardReturnFocus = null;
     let styleGuardSaving = false;
@@ -125,10 +126,13 @@
             if (nativeEditorState.snapshot !== draft.snapshot) throw new Error('项目已切换，请重新打开规则编辑。');
             const globalRules = styleGuardNormalized(draft.global, 'global');
             if (JSON.stringify(globalRules) !== JSON.stringify((settingsState.settings || {}).globalStyleGuardRules || [])) {
-                const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(settingsState.settings || {}), globalStyleGuardRules: globalRules }) });
-                const result = await response.json();
-                if (!response.ok || !result.ok) throw new Error(result.error || '无法保存全局规则');
-                settingsState.settings = result.settings || { ...(settingsState.settings || {}), globalStyleGuardRules: globalRules };
+                const release = beginSettingsMutation();
+                try {
+                    const response = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: { globalStyleGuardRules: globalRules } }) });
+                    const result = await response.json();
+                    if (!response.ok || !result.ok) throw new Error(result.error || '无法保存全局规则');
+                    settingsState.settings = result.settings || { ...(settingsState.settings || {}), globalStyleGuardRules: globalRules };
+                } finally { release(); }
             }
             draft.snapshot.styleGuardRules = styleGuardNormalized(draft.project, 'project');
             markNativeDirty('避用规则已更新，请保存作品');

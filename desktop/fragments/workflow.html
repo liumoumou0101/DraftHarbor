@@ -2,7 +2,21 @@
   <section class="story-workspace" data-story-root data-phase="prepare" aria-label="创作工作流">
     <header class="story-header">
       <div class="story-heading"><p class="story-eyebrow">从一个念头，到你认可的正文</p><h1>创作工作流</h1><p data-story-project>选择一部作品，开始这一幕。</p></div>
-      <div class="story-header-actions"><button class="story-model" type="button" data-story-settings title="工作流使用设置中的模型配置"><span class="story-model-dot" aria-hidden="true"></span><span data-story-model>模型设置</span></button><button type="button" data-story-theme aria-label="切换创作台日夜配色">夜读</button><button type="button" data-story-open-writer>回到写作</button></div>
+      <div class="story-header-actions">
+        <div class="story-model-control">
+          <button class="story-model" type="button" data-story-model-toggle aria-label="切换工作流模型" aria-haspopup="dialog" aria-expanded="false" aria-controls="story-model-panel"><span class="story-model-dot" aria-hidden="true"></span><span data-story-model>选择模型</span><span class="story-model-action">切换模型 ▾</span></button>
+          <section class="story-model-panel" id="story-model-panel" data-story-model-panel role="dialog" aria-label="工作流模型" hidden>
+            <div class="story-section-heading"><strong>选择工作流模型</strong><button type="button" data-story-model-close aria-label="关闭模型选择">×</button></div>
+            <label>连接<select data-story-model-profile aria-label="工作流连接"></select></label>
+            <label>模型<select data-story-model-choice aria-label="工作流模型选择"></select></label>
+            <label data-story-model-custom-row hidden>模型名称<input data-story-model-custom aria-label="自定义模型名称" placeholder="填写服务商提供的模型名称" autocomplete="off"></label>
+            <p class="story-small">会记住你的选择，用于下一次生成。正在生成的内容保持原模型。</p>
+            <p class="story-model-status" data-story-model-status role="status" aria-live="polite"></p>
+            <div class="story-model-footer"><button type="button" data-story-settings>管理连接</button><button type="button" class="story-primary" data-story-model-apply>应用模型</button></div>
+          </section>
+        </div>
+        <button type="button" data-story-theme aria-label="切换创作台日夜配色">夜读</button><button type="button" data-story-open-writer>回到写作</button>
+      </div>
     </header>
     <div class="story-welcome" data-story-empty-project><p class="story-eyebrow">故事，从你开始</p><h2>先选作品，再把这一幕写好。</h2><p>交代你想发生的事，试写和修改，最后决定哪些文字成为正文。每一步都能回来继续。</p><button class="story-primary" type="button" data-story-open-library>选择作品</button></div>
     <div class="story-layout" data-story-session-content hidden>

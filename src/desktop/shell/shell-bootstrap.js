@@ -26,6 +26,7 @@
         bindStyleGuard();
         bindWorkshop();
         if (typeof window.bindStoryWorkspace === 'function') window.bindStoryWorkspace();
+        if (typeof window.bindStoryModelPicker === 'function') window.bindStoryModelPicker();
         if (typeof bindReaderTransferConsumers === 'function') bindReaderTransferConsumers();
         if (typeof bindReaderWriterTransfer === 'function') bindReaderWriterTransfer();
         if (typeof bindReaderCompendiumTransfer === 'function') bindReaderCompendiumTransfer();

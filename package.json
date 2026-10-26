@@ -18,7 +18,7 @@
         "precore-test": "node tests/writer-truncation.js && npm run compendium-integrity-test",
         "compendium-integrity-test": "node tests/compendium-context-regression.js && node tests/compendium-transfer-safety.js && node tests/compendium-unload-protection.js",
         "writer-truncation-test": "node tests/writer-truncation.js",
-        "story-test": "node tests/story-session.js && node tests/story-session-service.js && node tests/story-session-transactions.js && node tests/story-session-controller.js && node tests/story-session-integration.js && node tests/story-workspace.js && node tests/story-workspace-integration.js",
+        "story-test": "node tests/story-session.js && node tests/story-session-service.js && node tests/story-session-transactions.js && node tests/story-session-language.js && node tests/workflow-model-settings.js && node tests/story-session-controller.js && node tests/story-session-integration.js && node tests/story-workspace.js && node tests/story-workspace-integration.js",
         "desktop": "electron .",
         "pack": "electron-builder --dir",
         "dist": "electron-builder --publish never",
@@ -62,7 +62,7 @@
         "test": "npm run lint && npm run smoke && npm run unit && npm run desktop-mainline-test",
         "opencode-compatibility-test": "node tests/opencode-model-capabilities.js && node tests/opencode-provider-compatibility.js && node tests/opencode-go-thinking-smoke-validation.js",
         "writer-desk-test": "node tests/writer-capability-preservation.js && node tests/writer-revision-range.js && node tests/writer-desk.js && node tests/writer-desk-generation.js",
-        "workflow-shell-test": "node tests/unified-workflow-shell.js",
+        "workflow-shell-test": "node tests/unified-workflow-shell.js && node tests/workflow-model-picker.js",
         "retired-workflow-ui-test": "node tests/workflow-guided-ui.js && node tests/workflow-creation-guided-ui.js && node tests/workflow-rewrite-guided-ui.js && node tests/workflow-graph-ui.js",
         "retired-workflow-stream-20k-real-provider-acceptance": "node tests/workflow-stream-20k-real-provider-acceptance.js"
     },

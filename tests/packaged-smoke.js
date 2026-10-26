@@ -193,6 +193,13 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
     await window.locator('[data-story-root]').waitFor({ state: 'visible' });
     assert.strictEqual(await window.locator('[data-story-phase]').count(), 3, 'packaged workflow exposes the unified prepare/write/finish flow');
     assert.strictEqual(await window.locator('[data-story-advanced-panel], [data-workflow-start], [data-workflow-graph]').count(), 0, 'retired workflow UI is absent from the shipped app');
+    await window.locator('[data-story-model-toggle]').click();
+    await window.locator('[data-story-model-choice]').selectOption('__custom__');
+    await window.locator('[data-story-model-custom]').fill('packaged-model-probe');
+    await window.locator('[data-story-model-apply]').click();
+    await window.locator('[data-story-model-panel]').waitFor({ state: 'hidden' });
+    assert.match(await window.locator('[data-story-model]').textContent(), /packaged-model-probe/, 'packaged model selection updates its label');
+    assert.strictEqual(await window.evaluate(async () => (await (await fetch('/api/settings')).json()).settings.workflowGeneration.model), 'packaged-model-probe', 'packaged model selection persists through the real protocol');
     assert.strictEqual(await window.evaluate(() => typeof window.bindStoryWorkspace), 'function', 'story script ships in the package');
     assert.ok(await window.locator('[data-story-root]').evaluate(node => {
       return Array.from(document.styleSheets).some(sheet => String(sheet.href || '').includes('story-workspace.css')) && getComputedStyle(node).display !== 'none';

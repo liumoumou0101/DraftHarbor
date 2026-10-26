@@ -1,4 +1,4 @@
-/* global setSettingsCategory */
+/* global setSettingsCategory, beginSettingsMutation */
 (function () {
     let refreshSequence = 0;
     let lastSnapshot = null;
@@ -135,7 +135,7 @@
         if (typeof runtimeProviderConfig !== 'function' || typeof settingsState === 'undefined') return '';
         const settings = normalizeDesktopSettings(settingsState.settings || {});
         const profileId = settings.workflowGeneration?.providerProfileId || 'inherit';
-        const config = runtimeProviderConfig(profileId === 'inherit' ? {} : { profileId });
+        const config = runtimeProviderConfig({ ...(profileId === 'inherit' ? {} : { profileId }), ...(settings.workflowGeneration?.model ? { model: settings.workflowGeneration.model } : {}) });
         const profile = (settings.providerProfiles || []).find(item => item.id === profileId);
         return `${profile?.name || (profileId === 'inherit' ? '默认写作连接' : config.provider || '工作流连接')} · ${config.model || '尚未选择模型'}`;
     }
@@ -146,6 +146,32 @@
     window.selectStoryWorkspaceScene = selectScene;
     window.captureStoryWorkspaceSceneSelection = captureSceneSelection;
     window.getStoryWorkspaceModelLabel = modelLabel;
+    window.applyStoryWorkspaceModelSettings = selection => {
+        // Keep unrelated settings form drafts (including unsaved credentials) untouched.
+        settingsState.settings = { ...settingsState.settings, workflowGeneration: { ...selection } };
+        const profile = document.querySelector('[data-settings-workflow-profile]');
+        if (profile) profile.value = selection.providerProfileId || 'inherit';
+        window.renderStoryWorkspace?.();
+    };
+    window.saveStoryWorkspaceModelSettings = async selection => {
+        const release = beginSettingsMutation();
+        try {
+            const workflowGeneration = {
+                providerProfileId: selection.providerProfileId || 'inherit',
+                model: String(selection.model || '').trim()
+            };
+            const response = await fetch('/api/settings', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ settings: { workflowGeneration } })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+            if (!result.settings?.workflowGeneration) throw new Error('未收到保存结果，请重新打开模型选择确认。');
+            const confirmed = normalizeDesktopSettings(result.settings || {}).workflowGeneration;
+            window.applyStoryWorkspaceModelSettings(confirmed);
+            return confirmed;
+        } finally { release(); }
+    };
     window.openStoryWorkspaceSettings = () => { setView('settings'); setSettingsCategory('workflow'); };
     window.openStoryWorkspaceLibrary = () => setView('bookshelf');
     window.openStoryWorkspaceWriter = () => setView('writer');
