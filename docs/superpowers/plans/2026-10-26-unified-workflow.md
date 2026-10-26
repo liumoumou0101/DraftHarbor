@@ -49,5 +49,5 @@
 ## Task 5 — Review, integration and release
 - [x] Independent whole-change review; resolve material findings with targeted regressions.
 - [x] Run lint and maintained tests. Retired UI tests must be explicitly separated, not silently skipped to hide unrelated failures.
-- [ ] Integrate committed work into main; build fresh release; isolated packaged smoke and source match; update launcher.
+- [x] Integrate committed work into main; build fresh release; isolated packaged smoke and source match; update launcher.
 - [ ] Save handoff, commit local final state, archive managed worktree when integrated. Do not push or shut down.
