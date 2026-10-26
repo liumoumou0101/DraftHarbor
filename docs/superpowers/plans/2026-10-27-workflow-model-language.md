@@ -17,4 +17,12 @@ The user requests convenient model switching directly in the workflow and report
 - [x] Add language coverage for prepare, draft, repair, review, extract and explicit English requests.
 - [x] Resolve independent review finding about overlapping settings saves; verify new shared guard.
 - [x] Verify picker in the running interface, both palettes and compact layout; keep screenshots and transmitted-request metadata without credentials.
-- [ ] Run relevant workflow/settings/provider/writer checks and lint, integrate locally, package from main real dependencies, validate shipped files, and update launcher.
+- [x] Run relevant workflow/settings/provider/writer checks and lint, integrate locally, package from main real dependencies, validate shipped files, and update launcher.
+
+## Delivery evidence
+
+- Code commit `9834d22` is fast-forwarded into local `main`; no remote push.
+- Lint, story tests, workflow shell and picker browser tests, settings service, generation bridge, model capabilities and writer save tests passed. The final shared-settings guard also passed style-guard and writer save/export regressions.
+- The packaged smoke test passed with a real packaged-model selection and persistence check. Eleven shipped source files match the tested source byte for byte.
+- `启动新版稿湾.cmd` now starts `release/workflow-model-language-20261027/win-unpacked/DraftHarbor.exe`, preserving the existing data and profile directories.
+- Screenshots and verification logs are kept locally in `.ai_state/workflow-model-language-20261027/`. No real external model was called; language behavior was verified at the transmitted prompt contract.
