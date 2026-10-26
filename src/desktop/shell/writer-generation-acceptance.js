@@ -77,6 +77,10 @@
         generation.inlineBaseText = '';
         generation.pendingSceneId = '';
         generation.pendingEditorChanged = false;
+        // Consume only this candidate's requirement, preserving a newer draft
+        // entered during preview, a frozen retry, or a failed replacement.
+        const currentBeat = elements.beatInput ? elements.beatInput.value : generation.beat;
+        generation.beat = currentBeat === generation.continuationBeat ? '' : currentBeat;
         flushNativeEditorFields();
         markNativeDirty('已采纳候选，未保存');
         renderNativeEditor();

@@ -90,7 +90,9 @@ function fixture(base, mode = 'append', start = base.length, end = start) {
     await accepted.context.startNativeGeneration();
     accepted.context.acceptNativeGeneration();
     const acceptedText = accepted.editor.value;
-    await accepted.context.startNativeGeneration();
+    assert.strictEqual((await accepted.context.startNativeGeneration()).reason, 'empty-beat', 'a new directed generation requires a fresh instruction after adoption');
+    accepted.generation.beat = '接下来让来客敲门。';
+    assert.strictEqual((await accepted.context.startNativeGeneration()).ok, true);
     assert.strictEqual(accepted.requests[1], acceptedText, 'generation after acceptance should continue from accepted prose');
 
     for (const outcome of ['empty', 'failure', 'cancelled', 'truncated']) {

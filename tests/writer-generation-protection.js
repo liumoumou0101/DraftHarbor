@@ -77,6 +77,48 @@ function persistenceFixture() {
 }
 
 const cases = [
+    ['accepting prose consumes the submitted requirement in both writing modes but keeps history', async () => {
+        for (const genTask of ['continue', 'beat']) {
+            const f = fixture();
+            f.generation.genTask = genTask;
+            f.elements.beatInput = { value: '继续写门后的来客。', style: {} };
+            await f.c.startNativeGeneration();
+            assert.strictEqual(f.elements.beatInput.value, '继续写门后的来客。', 'preview keeps the requirement editable');
+            f.c.acceptNativeGeneration();
+            assert.strictEqual(f.editor.value, '原文\n\n生成结果');
+            assert.strictEqual(f.elements.beatInput.value, '', 'successful adoption clears the consumed requirement');
+            assert.strictEqual(f.generation.beat, '', 'later renders and requests cannot restore the consumed requirement');
+            assert.strictEqual(f.snapshot.promptHistory[0].beat, '继续写门后的来客。', 'history retains the original requirement');
+            f.c.renderNativeGeneration();
+            assert.strictEqual(f.elements.beatInput.value, '');
+            assert.strictEqual(f.c.window.undoNativeGenerationAcceptance().ok, true);
+            assert.strictEqual(f.editor.value, '原文');
+        }
+    }],
+    ['accepting a frozen retry preserves a requirement drafted for the next generation', async () => {
+        const f = fixture();
+        f.elements.beatInput = { value: '只写门外的雨声。', style: {} };
+        await f.c.startNativeGeneration();
+        f.elements.beatInput.value = '下一段让来客敲门。';
+        f.generation.beat = f.elements.beatInput.value;
+        await f.c.startNativeGeneration({ retry: true });
+        f.c.acceptNativeGeneration();
+        assert.strictEqual(f.elements.beatInput.value, '下一段让来客敲门。');
+        assert.strictEqual(f.generation.beat, '下一段让来客敲门。');
+        assert.ok(f.snapshot.promptHistory.every(record => record.beat === '只写门外的雨声。'));
+    }],
+    ['rejected adoption and discarded candidates do not consume their requirement', async () => {
+        const f = fixture();
+        f.elements.beatInput = { value: '继续写门后的来客。', style: {} };
+        await f.c.startNativeGeneration();
+        f.editor.value = '手动修改后的正文';
+        f.c.acceptNativeGeneration();
+        assert.strictEqual(f.editor.value, '手动修改后的正文');
+        assert.strictEqual(f.elements.beatInput.value, '继续写门后的来客。');
+        f.c.discardNativeGeneration();
+        assert.strictEqual(f.elements.beatInput.value, '继续写门后的来客。');
+        assert.strictEqual(f.generation.beat, '继续写门后的来客。');
+    }],
     ['prose is read only until a successful stream settles', async () => {
         const f = fixture();
         f.c.streamDesktopGeneration = async (_prompt, receive) => {

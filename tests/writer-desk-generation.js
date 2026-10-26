@@ -305,6 +305,7 @@ async function assertUndoAction(page) {
         await page.waitForFunction(() => !nativeEditorState.generation.text);
         const continued = `${original}\n\n${retryContinuation}`;
         assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), continued, 'acceptance inserts continuation at the captured original position');
+        assert.strictEqual(await page.inputValue('[data-native-beat-input]'), '这次失败应保留上次候选。', 'adopting the older candidate preserves newer requirements, including after a failed refresh');
         await assertComposerRestored(page, '[data-native-beat-input]');
         await page.click('[data-native-save-scene]');
         await page.waitForFunction(() => !nativeEditorState.dirty && !nativeEditorState.isSaving);
@@ -449,7 +450,26 @@ async function assertUndoAction(page) {
         assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), rewritten, 'stopping a stream leaves the original prose intact');
         await page.click('[data-native-discard-generation]');
 
-        assert.strictEqual(provider.requests.length, 13);
+        for (const mode of ['write', 'conceive']) {
+            const instruction = `本轮${mode}只写来客敲门。`;
+            const result = `来客敲了敲门（${mode}）。`;
+            await page.locator(`[data-native-desk-mode="${mode}"]`).click();
+            await page.fill('[data-native-beat-input]', instruction);
+            const plan = provider.enqueue(result);
+            await page.click('[data-native-generate]'); await waitProviderRequest(plan);
+            await waitCandidate(page, result);
+            assert.strictEqual(await page.inputValue('[data-native-beat-input]'), instruction, 'preview retains the submitted requirements');
+            await page.click('[data-native-accept-generation]');
+            assert.strictEqual(await page.inputValue('[data-native-beat-input]'), '', `${mode} adoption clears the consumed requirements`);
+            assert.strictEqual(await page.evaluate(() => nativeEditorState.generation.beat), '');
+            assert.strictEqual(await page.locator('[data-native-generate]').isDisabled(), mode === 'conceive', 'empty-input validation refreshes after adoption');
+            assert.ok(await page.evaluate(({ instruction, result }) => nativeEditorState.snapshot.promptHistory.some(record =>
+                record.beat === instruction && record.resultText === result), { instruction, result }), 'history keeps the consumed request and candidate');
+            await assertUndoAction(page);
+            assert.strictEqual(await page.inputValue('[data-native-scene-editor]'), rewritten, 'clearing requirements does not break acceptance undo');
+        }
+
+        assert.strictEqual(provider.requests.length, 15);
         assert.ok(provider.requests.every(request => request.model === 'desk-local-fixture' && request.stream === true));
         assert.ok(provider.requests[0].messages.some(message => message.content.includes('继续写门后的来客')));
         assert.ok(provider.requests[5].messages.some(message => message.content.includes(selected) && message.content.includes('需要改写的文本')));
