@@ -21,6 +21,7 @@
     function loadReaderTransferTargetPointers() {
         try {
             const parsed = JSON.parse(localStorage.getItem(READER_TRANSFER_TARGET_STORAGE_KEY) || '{}');
+            // Retain old workflow envelope pointers as data; only writer and compendium have active UI consumers.
             readerTransferTargetState.pointers = Object.fromEntries(['writer', 'compendium', 'workflow']
                 .filter((destination) => typeof parsed[destination] === 'string' && parsed[destination].trim())
                 .map((destination) => [destination, parsed[destination].trim()]));
@@ -67,7 +68,7 @@
     }
 
     async function activateReaderTransferTarget(destination) {
-        if (!['writer', 'compendium', 'workflow'].includes(destination)) return;
+        if (!['writer', 'compendium'].includes(destination)) return;
         const envelopeId = readerTransferTargetState.pointers[destination];
         renderReaderTransferTarget(destination);
         if (!envelopeId || readerTransferTargetState.loading[destination]) return;
@@ -118,6 +119,7 @@
     }
 
     function materializeReaderTransferInput(destination, transfer) {
+        if (!['writer', 'compendium'].includes(destination)) throw new Error('此阅读快照入口已停用，请使用写作或资料入口。');
         const projectId = typeof currentProjectId === 'function' ? currentProjectId() : '';
         if (!projectId) throw new Error('请先从书库打开目标项目；建议项目不会自动替你选择');
         const referenceId = `${destination}-input:${projectId}:${transfer.envelope.envelopeId}`;
@@ -144,19 +146,12 @@
             compendiumState.dirty = true;
             renderCompendium();
             setCompendiumStatus('阅读器快照已形成未保存候选卡；审核后再保存。', 'ok');
-        } else {
-            const input = document.querySelector('[data-workflow-brief]');
-            if (!input) throw new Error('工作流输入区不可用');
-            workflowState.readerTransferInput = { envelopeId: transfer.envelope.envelopeId, referenceId };
-            input.value = transfer.text;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.focus();
-            setWorkflowStatus('阅读器快照已载入工作流输入；启动前仍可编辑。', 'ok');
         }
         return referenceId;
     }
 
     async function useReaderTransferTarget(destination) {
+        if (!['writer', 'compendium'].includes(destination)) return;
         const transfer = readerTransferTargetState.transfers[destination];
         if (!transfer || readerTransferTargetState.loading[destination]) return;
         if (destination === 'writer' && typeof openReaderWriterTransfer === 'function') {
@@ -165,10 +160,6 @@
         }
         if (destination === 'compendium' && typeof openReaderCompendiumTransfer === 'function') {
             openReaderCompendiumTransfer(transfer);
-            return;
-        }
-        if (destination === 'workflow' && typeof openReaderWorkflowTransfer === 'function') {
-            openReaderWorkflowTransfer(transfer);
             return;
         }
         readerTransferTargetState.loading[destination] = true;
@@ -200,7 +191,7 @@
 
     function bindReaderTransferConsumers() {
         loadReaderTransferTargetPointers();
-        ['writer', 'compendium', 'workflow'].forEach((destination) => {
+        ['writer', 'compendium'].forEach((destination) => {
             const elements = readerTransferTargetElements(destination);
             elements.use?.addEventListener('click', () => useReaderTransferTarget(destination));
             elements.back?.addEventListener('click', () => returnToReaderTransferSource(destination));
@@ -209,7 +200,7 @@
         });
         window.addEventListener('reader-transfer-created', (event) => {
             const detail = event.detail || {};
-            if (!['writer', 'compendium', 'workflow'].includes(detail.destination) || !detail.envelopeId) return;
+            if (!['writer', 'compendium'].includes(detail.destination) || !detail.envelopeId) return;
             readerTransferTargetState.pointers[detail.destination] = detail.envelopeId;
             delete readerTransferTargetState.transfers[detail.destination];
             delete readerTransferTargetState.errors[detail.destination];

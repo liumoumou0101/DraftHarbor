@@ -25,12 +25,10 @@
         bindCompendiumDraw();
         bindStyleGuard();
         bindWorkshop();
-        bindWorkflow();
         if (typeof window.bindStoryWorkspace === 'function') window.bindStoryWorkspace();
         if (typeof bindReaderTransferConsumers === 'function') bindReaderTransferConsumers();
         if (typeof bindReaderWriterTransfer === 'function') bindReaderWriterTransfer();
         if (typeof bindReaderCompendiumTransfer === 'function') bindReaderCompendiumTransfer();
-        if (typeof bindReaderWorkflowTransfer === 'function') bindReaderWorkflowTransfer();
     }
 
     async function restoreDesktopSession() {
@@ -60,7 +58,7 @@
         }
         renderCompendium();
         renderWorkshop();
-        renderWorkflow();
+        if (typeof window.renderStoryWorkspace === 'function') window.renderStoryWorkspace();
         renderContextStrip();
     }
 

@@ -27,8 +27,7 @@ const readerBookmarks = read('src/desktop/shell/reader-bookmarks.js');
 const transferConsumer = read('src/desktop/shell/reader-transfer-consumer.js');
 const writerTransfer = read('src/desktop/shell/reader-writer-transfer.js');
 const compendiumTransfer = read('src/desktop/shell/reader-compendium-transfer.js');
-const workflowTransfer = read('src/desktop/shell/reader-workflow-transfer.js');
-const targetFragments = ['writer', 'compendium', 'workflow'].map((name) => read(`desktop/fragments/${name}.html`));
+const targetFragments = ['writer', 'compendium'].map((name) => read(`desktop/fragments/${name}.html`));
 
 for (const hook of [
   'data-reader-shell', 'data-reader-left-drawer', 'data-reader-settings-drawer',
@@ -78,8 +77,6 @@ assert.ok(desktop.includes('src/desktop/shell/reader-writer-transfer.js'), 'read
 assert.ok(desktop.includes('src/styles/desktop/reader-writer-transfer.css'), 'reader writer integration styles must load independently');
 assert.ok(desktop.includes('src/desktop/shell/reader-compendium-transfer.js'), 'reader compendium integration must load independently');
 assert.ok(desktop.includes('src/styles/desktop/reader-compendium-transfer.css'), 'reader compendium integration styles must load independently');
-assert.ok(desktop.includes('src/desktop/shell/reader-workflow-transfer.js'), 'reader workflow integration must load independently');
-assert.ok(desktop.includes('src/styles/desktop/reader-workflow-transfer.css'), 'reader workflow integration styles must load independently');
 assert.ok(bindings.includes("typeof initializeReaderWorkspace === 'function'"), 'missing workspace module must degrade gracefully');
 assert.ok(css.includes('@layer reader-tokens'), 'reader theme tokens must have an explicit cascade layer');
 assert.ok(css.includes('@media (max-width: 560px)'), 'reader shell must define a narrow-window layout');
@@ -173,7 +170,7 @@ assert.ok(desktop.includes('src/vendor/page-flip-2.0.7/page-flip.browser.js')
   && desktop.includes('src/desktop/shell/reader-page-flip.js'), 'paged curl must load the vendored StPageFlip presentation adapter');
 assert.ok(html.includes('data-reader-page-flip-engine="st-page-flip"'), 'Reader must identify the active page-flip engine for acceptance checks');
 targetFragments.forEach((fragment, index) => {
-  const destination = ['writer', 'compendium', 'workflow'][index];
+  const destination = ['writer', 'compendium'][index];
   assert.ok(fragment.includes(`data-reader-source-bar="${destination}"`), `${destination} must expose the shared reader source bar`);
   assert.ok(fragment.includes('data-reader-source-use') && fragment.includes('data-reader-source-return'), `${destination} source bar must expose explicit use and return actions`);
 });
@@ -183,9 +180,6 @@ for (const hook of ['data-reader-writer-dialog', 'data-reader-writer-project', '
 }
 for (const hook of ['data-reader-compendium-dialog', 'data-reader-compendium-cards', 'data-reader-compendium-confirm', 'data-reader-compendium-extract', 'data-reader-compendium-apply']) {
   assert.ok(targetFragments[1].includes(hook), `compendium transfer review must include ${hook}`);
-}
-for (const hook of ['data-reader-workflow-dialog', 'data-reader-workflow-project', 'data-reader-workflow-template', 'data-reader-workflow-confirm', 'data-reader-workflow-apply']) {
-  assert.ok(targetFragments[2].includes(hook), `workflow transfer preview must include ${hook}`);
 }
 assert.ok(Buffer.byteLength(css, 'utf8') < readerCoreFileBudget, 'reader stylesheet must remain below the 32 KiB mature-core budget');
 assert.ok(Buffer.byteLength(importCss, 'utf8') < 24 * 1024, 'reader import stylesheet must remain below the 24 KiB shell budget');
@@ -208,7 +202,5 @@ assert.ok(Buffer.byteLength(writerTransfer, 'utf8') < 24 * 1024, 'reader writer 
 assert.ok(Buffer.byteLength(read('src/styles/desktop/reader-writer-transfer.css'), 'utf8') < 24 * 1024, 'reader writer integration styles must remain below the 24 KiB budget');
 assert.ok(Buffer.byteLength(compendiumTransfer, 'utf8') < 24 * 1024, 'reader compendium integration module must remain below the 24 KiB budget');
 assert.ok(Buffer.byteLength(read('src/styles/desktop/reader-compendium-transfer.css'), 'utf8') < 24 * 1024, 'reader compendium integration styles must remain below the 24 KiB budget');
-assert.ok(Buffer.byteLength(workflowTransfer, 'utf8') < 24 * 1024, 'reader workflow integration module must remain below the 24 KiB budget');
-assert.ok(Buffer.byteLength(read('src/styles/desktop/reader-workflow-transfer.css'), 'utf8') < 24 * 1024, 'reader workflow integration styles must remain below the 24 KiB budget');
 
 console.log('Reader shell structure tests passed.');

@@ -1364,8 +1364,5 @@
         await loadSummaryPrompts();
         if (!isLatestRequest()) return;
         await loadWorkshopSessions();
-        if (!isLatestRequest()) return;
-        await loadWorkflowRuns();
-
         if (isLatestRequest()) setProjectLibraryStatus('', 'ok');
     }

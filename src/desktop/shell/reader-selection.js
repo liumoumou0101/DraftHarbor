@@ -217,6 +217,7 @@
     }
 
     async function createReaderTransferFromDialog(destination) {
+        if (!['writer', 'compendium'].includes(destination)) return;
         const elements = readerSelectionElements();
         if (readerState.transferBusy) return;
         readerState.transferBusy = true;

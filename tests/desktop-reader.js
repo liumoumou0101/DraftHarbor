@@ -583,7 +583,7 @@ async function selectReaderStudioSection(page, section) {
         assert.strictEqual(await page.evaluate(() => readerState.transferSelection !== null), true, 'copy should preserve the normalized selection for later transfer');
         const flowTransfer = await createReaderSelectionTransfer(page, 'flow', 'writer', selectionTarget);
         const singleTransfer = await createReaderSelectionTransfer(page, 'single-page', 'compendium', selectionTarget);
-        const doubleTransfer = await createReaderSelectionTransfer(page, 'double-page', 'workflow', selectionTarget);
+        const doubleTransfer = await createReaderSelectionTransfer(page, 'double-page', 'writer', selectionTarget);
         const transferIdentity = (result) => ({
             text: result.transfer.text,
             textDigest: result.transfer.snapshot.textDigest,
@@ -618,9 +618,9 @@ async function selectReaderStudioSection(page, section) {
         const documentSummary = await page.locator('[data-reader-transfer-counts]').textContent();
         assert.ok(documentSummary.includes('2 章'), 'document confirmation should report its chapter count');
         const previousDocumentEnvelope = await page.evaluate(() => readerState.transferLastEnvelopeId);
-        await page.click('[data-reader-transfer-destination="workflow"]');
+        await page.click('[data-reader-transfer-destination="compendium"]');
         await page.waitForFunction((previous) => readerState.transferLastEnvelopeId !== previous, previousDocumentEnvelope);
-        await page.waitForFunction(() => document.getElementById('desktop-root').dataset.view === 'workflow');
+        await page.waitForFunction(() => document.getElementById('desktop-root').dataset.view === 'compendium');
         const documentLeakage = await page.evaluate(async () => {
             const envelopeId = readerState.transferLastEnvelopeId;
             const payload = await (await fetch(`/api/reader/transfer?envelopeId=${encodeURIComponent(envelopeId)}`)).json();
@@ -637,7 +637,7 @@ async function selectReaderStudioSection(page, section) {
         assert.ok(!documentLeakage.url.includes('First paragraph.'), 'snapshot prose must not enter the route');
         assert.ok(!documentLeakage.localStorage.includes('First paragraph.'), 'snapshot prose must not enter localStorage');
         assert.ok(!documentLeakage.historyState.includes('First paragraph.'), 'snapshot prose must not enter browser history state');
-        await page.click('[data-reader-source-bar="workflow"] [data-reader-source-return]');
+        await page.click('[data-reader-source-bar="compendium"] [data-reader-source-return]');
         await page.waitForFunction(() => document.getElementById('desktop-root').dataset.view === 'reader');
         await page.evaluate(() => {
             const control = document.querySelector('[data-reader-layout-mode]');

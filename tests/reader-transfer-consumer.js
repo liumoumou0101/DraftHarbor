@@ -89,7 +89,7 @@ async function assertConsumed(page, envelopeIds, destination) {
       }
       for (const [key, request] of Object.entries({
         failure: {
-          envelopeId: 'consumer-failure-envelope', destination: 'workflow', documentId: 'consumer-reader-document',
+          envelopeId: 'consumer-failure-envelope', destination: 'writer', documentId: 'consumer-reader-document',
           revisionId: 'consumer-reader-r1', sourceRevisionDigest: revision.contentDigest, scope: 'chapter', chapterId
         },
         newProjectUi: {
@@ -178,16 +178,22 @@ async function assertConsumed(page, envelopeIds, destination) {
     await page.unroute('**/api/compendium/reader-transfer/review');
     await page.unroute('**/api/compendium/reader-transfer/apply');
 
-    await openTransfer(page, envelopeIds, 'workflow');
-    await page.click('[data-reader-source-bar="workflow"] [data-reader-source-use]');
-    await page.waitForFunction(() => document.querySelector('[data-reader-workflow-dialog]').open && document.querySelector('[data-reader-workflow-status]').textContent.includes('预览完成'));
-    assert.ok(!(await page.locator('[data-workflow-brief]').inputValue()).includes('TARGET_TRANSFER_SECRET'), 'formal workflow transfer must not paste frozen text into the editable Brief');
-    assert.strictEqual(await page.locator('[data-reader-workflow-template] option[value="rewrite-guided"]').evaluate((option) => option.disabled), true, 'external Reader sources must not masquerade as rewriteable project scenes');
-    await page.check('[data-reader-workflow-confirm]');
-    await page.click('[data-reader-workflow-apply]');
-    await page.waitForFunction(() => !document.querySelector('[data-reader-workflow-dialog]').open);
-    assert.strictEqual(await page.locator('[data-story-advanced-panel]').evaluate((panel) => panel.open), true, 'reader transfer should reveal its advanced workflow run');
-    await assertConsumed(page, envelopeIds, 'workflow');
+    let retiredTransferRequests = 0;
+    page.on('request', request => {
+      if (request.url().includes('/api/reader/transfer/range') || request.url().includes('/api/workflows/reader-transfer/')) retiredTransferRequests += 1;
+    });
+    await page.evaluate(async envelopeId => {
+      window.dispatchEvent(new CustomEvent('reader-transfer-created', { detail: { destination: 'workflow', envelopeId } }));
+      await window.createReaderTransferFromDialog('workflow');
+    }, envelopeIds.workflow);
+    assert.strictEqual(await page.locator('#desktop-root').getAttribute('data-view'), 'compendium', 'retired transfer events must not route into the workflow workspace');
+    assert.strictEqual(retiredTransferRequests, 0, 'retired destination must not create new transfers or legacy runs');
+    assert.strictEqual(await page.locator('[data-reader-transfer-destination="workflow"]').count(), 0, 'reader must not offer the retired workflow destination');
+    assert.strictEqual(await page.locator('[data-reader-workflow-dialog]').count(), 0, 'retired workflow dialog must not be mounted');
+    assert.strictEqual(await page.evaluate(async envelopeId => {
+      const payload = await (await fetch(`/api/reader/transfer?envelopeId=${encodeURIComponent(envelopeId)}`)).json();
+      return payload.transfer.envelope.lifecycle;
+    }, envelopeIds.workflow), 'active', 'retiring the UI must leave existing workflow transfer data intact');
 
     await openTransfer(page, envelopeIds, 'writer', envelopeIds.crossProject);
     assert.ok((await page.locator('[data-reader-source-bar="writer"]').innerText()).includes(`建议项目：${envelopeIds.sourceProjectId}`), 'cross-project source should be displayed as a suggestion');
@@ -211,22 +217,22 @@ async function assertConsumed(page, envelopeIds, destination) {
     await page.waitForFunction((locator) => readerState.anchorLocator && readerState.anchorLocator.blockId === locator.blockId, projectReturnLocator);
     assert.strictEqual(await page.evaluate(() => readerState.documentMetadata.title), 'Source Project', 'returning from a project-source transfer should reopen its Reader projection');
 
-    await openTransfer(page, envelopeIds, 'workflow', envelopeIds.failure);
-    await page.route('**/api/workflows/reader-transfer/apply', (route) => route.fulfill({
+    await openTransfer(page, envelopeIds, 'writer', envelopeIds.failure);
+    await page.route('**/api/writer/reader-transfer/apply', (route) => route.fulfill({
       status: 500, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'forced materialization failure' })
     }));
-    await page.click('[data-reader-source-bar="workflow"] [data-reader-source-use]');
-    await page.waitForFunction(() => document.querySelector('[data-reader-workflow-dialog]').open && document.querySelector('[data-reader-workflow-status]').textContent.includes('预览完成'));
-    await page.check('[data-reader-workflow-confirm]');
-    await page.click('[data-reader-workflow-apply]');
-    await page.waitForFunction(() => document.querySelector('[data-reader-workflow-status]').textContent.includes('创建失败'));
-    await page.unroute('**/api/workflows/reader-transfer/apply');
+    await page.click('[data-reader-source-bar="writer"] [data-reader-source-use]');
+    await page.waitForFunction(() => document.querySelector('[data-reader-writer-dialog]').open && document.querySelector('[data-reader-writer-status]').textContent.includes('预览完成'));
+    await page.check('[data-reader-writer-confirm]');
+    await page.click('[data-reader-writer-apply]');
+    await page.waitForFunction(() => document.querySelector('[data-reader-writer-status]').textContent.includes('失败'));
+    await page.unroute('**/api/writer/reader-transfer/apply');
     const failedLifecycle = await page.evaluate(async (envelopeId) => {
       const payload = await (await fetch(`/api/reader/transfer?envelopeId=${encodeURIComponent(envelopeId)}`)).json();
       return payload.transfer.envelope.lifecycle;
     }, envelopeIds.failure);
     assert.strictEqual(failedLifecycle, 'active', 'target API failure must not consume the envelope');
-    await page.click('[data-reader-workflow-close]');
+    await page.click('[data-reader-writer-close]');
 
     await openTransfer(page, envelopeIds, 'writer', envelopeIds.newProjectUi);
     await page.click('[data-reader-source-bar="writer"] [data-reader-source-use]');
@@ -239,15 +245,20 @@ async function assertConsumed(page, envelopeIds, destination) {
     await page.waitForFunction(() => !document.querySelector('[data-reader-writer-dialog]').open && document.querySelector('[data-native-project-title]').textContent === 'Reader Imported Project');
     assert.ok((await page.locator('[data-native-scene-editor]').inputValue()).includes('TARGET_TRANSFER_SECRET'), 'new-project import should open its deterministic imported scene');
 
-    await openTransfer(page, envelopeIds, 'workflow');
+    await openTransfer(page, envelopeIds, 'writer', envelopeIds.newProjectUi);
 
+    await page.evaluate(envelopeId => {
+      const pointers = JSON.parse(localStorage.getItem('draftharbor:reader-transfer-targets') || '{}');
+      localStorage.setItem('draftharbor:reader-transfer-targets', JSON.stringify({ ...pointers, workflow: envelopeId }));
+    }, envelopeIds.workflow);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => document.getElementById('desktop-root').dataset.view === 'workflow');
+    await page.waitForFunction(() => document.getElementById('desktop-root').dataset.view === 'writer');
     await page.waitForFunction(() => {
-      const bar = document.querySelector('[data-reader-source-bar="workflow"]');
+      const bar = document.querySelector('[data-reader-source-bar="writer"]');
       return bar && !bar.hidden && bar.textContent.includes('目标来源');
     });
-    assert.ok((await page.locator('[data-reader-source-bar="workflow"]').innerText()).includes('重新载入此快照'), 'application reopen should resolve the current envelope by id');
+    assert.ok((await page.locator('[data-reader-source-bar="writer"]').innerText()).includes('重新载入此快照'), 'application reopen should resolve the current envelope by id');
+    assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('draftharbor:reader-transfer-targets')).workflow), envelopeIds.workflow, 'saved legacy pointers remain intact without reopening retired routes');
 
     console.log('Reader transfer consumer tests passed.');
   } finally {

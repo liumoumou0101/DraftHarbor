@@ -3,13 +3,6 @@
             || !!(window.DraftHarborProviderStream && typeof window.DraftHarborProviderStream.streamGeneration === 'function');
     }
 
-    function workflowGenerationScope(run) {
-        const projectId = typeof currentProjectId === 'function' ? currentProjectId() : '';
-        const runId = run && run.id ? String(run.id) : '';
-        if (!projectId || !runId) return {};
-        return { projectId: projectId, runId: runId };
-    }
-
     function streamDesktopGeneration(prompt, onToken, config) {
         const client = window.DraftHarborDesktopGeneration || window.DraftHarborProviderStream;
         if (!client || typeof client.streamGeneration !== 'function') throw new Error('生成服务尚未加载');
@@ -293,90 +286,6 @@
         selectedAssistantMessageId: '',
         templates: []
     };
-    const workflowState = {
-        runs: [],
-        selectedId: '',
-        events: [],
-        generating: false,
-        generatedText: '',
-        viewMode: 'guided',
-        graphEditing: false,
-        graphDraftRunId: '',
-        graphDraft: null,
-        graphSelectedNodeId: '',
-        graphTemplateId: '',
-        graphTemplateVersion: 0,
-        graphTemplates: [],
-        graphPendingConnection: null,
-        selectedArtifactId: '',
-        artifactViewMode: 'readable',
-        artifactRewriteModel: 'inherit',
-        artifactRewriteThinking: true,
-        artifactRewriteBusy: false,
-        artifactHistory: null,
-        selectedDirectionIds: [],
-        selectedRewriteSceneIds: [],
-        creationBrief: null,
-        creationBriefGenerating: false,
-        creationBriefOpen: false,
-        workflowModel: 'inherit',
-        workflowThinking: true,
-        variantComparison: null,
-        variantSelections: {},
-        pendingVariantId: '',
-        pendingVariantApproved: false,
-        lastGenerationError: '',
-        lockDraft: {
-            constraints: [],
-            qualityTargets: {
-                dialogueRatioEnabled: false,
-                dialogueRatioMin: 0.25,
-                dialogueRatioMax: 0.35,
-                technicalRegisterMode: 'avoid',
-                technicalRegisterLocked: false,
-                planOutcomeLocked: false
-            },
-            sourceRunId: '',
-            dirty: false
-        },
-        generationProgressDetail: {
-            phase: 'idle',
-            detail: '',
-            current: 0,
-            total: 0,
-            characters: 0,
-            cumulativeCharacters: 0,
-            startedAt: 0
-        },
-        reasoning: {
-            visible: false,
-            dismissed: false,
-            phase: 'idle',
-            title: 'AI 思考过程',
-            status: '',
-            text: '',
-            hasReasoning: false,
-            batchHasReasoning: false
-        },
-        streamPreview: {
-            visible: false,
-            phase: 'idle',
-            runId: '',
-            title: '',
-            status: '',
-            text: '',
-            current: 0,
-            total: 0,
-            cumulativeCharacters: 0,
-            startedAt: 0,
-            firstTokenAt: 0,
-            lastTokenAt: 0,
-            follow: true,
-            collapsed: false,
-            model: '',
-            usageHint: null
-        }
-    };
     const recoveryState = {
         backups: [],
         backupLocation: '',
@@ -502,7 +411,7 @@
         if (nextView === 'reader' && readerState.apiMode && typeof scheduleReaderReflow === 'function') {
             window.requestAnimationFrame(() => scheduleReaderReflow());
         }
-        if (['writer', 'compendium', 'workflow'].includes(nextView) && typeof activateReaderTransferTarget === 'function') {
+        if (['writer', 'compendium'].includes(nextView) && typeof activateReaderTransferTarget === 'function') {
             activateReaderTransferTarget(nextView);
         }
         if (nextView === 'bookshelf' && typeof renderProjectLibrary === 'function') renderProjectLibrary();

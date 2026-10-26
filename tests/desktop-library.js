@@ -591,54 +591,26 @@ async function submitNativeName(page, value) {
         await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('已保存'));
 
         await page.click('[data-view-target="workflow"]');
-        await page.locator('[data-story-advanced-panel] > summary').click();
-        await page.waitForSelector('[data-workflow-start]:not([disabled])');
-        await page.fill('[data-workflow-brief]', 'A storm-road novel about Ada following a dangerous map.');
-        await page.evaluate(() => {
-            window.__workflowGenerationCalls = 0;
-            window.__draftHarborGenerationStub = async (prompt, onToken, config) => {
-                window.__workflowGenerationCalls += 1;
-                window.__lastWorkflowPrompt = prompt && prompt.promptText ? prompt.promptText : JSON.stringify(prompt);
-                window.__lastWorkflowConfig = config;
-                const text = window.__workflowGenerationCalls === 1
-                    ? 'Chapter 1: Ada finds the storm road.'
-                    : 'Workflow drafted scene text with a storm-road clue.';
-                for (const token of text.split(/(?= )/)) {
-                    await new Promise((resolve) => setTimeout(resolve, 5));
-                    onToken(token);
-                }
-            };
-        });
-        await page.click('[data-workflow-start]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-status]').textContent.includes('工作流已启动'));
-        await page.click('[data-workflow-generate]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-artifacts]').textContent.includes('Ada finds the storm road.'));
-        await page.click('[data-workflow-approve]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-title]').textContent.includes('scene-draft'));
-        await page.click('[data-workflow-generate]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-artifacts]').textContent.includes('Workflow drafted scene text'));
-        await page.waitForSelector('[data-workflow-apply-artifact]:not([disabled])');
-        await page.click('[data-workflow-apply-artifact]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-status]').textContent.includes('草稿已采纳'));
-        const partialApplyProject = await page.evaluate(async () => {
-            const listResponse = await fetch('/api/list-projects', { cache: 'no-store' });
-            const listBody = await listResponse.json();
-            const projectId = listBody.projects.find((project) => project.name === 'Desktop Draft').id;
-            const response = await fetch(`/api/get-project?projectId=${projectId}`, { cache: 'no-store' });
-            return response.json();
-        });
-        assert.ok(
-            Object.values(partialApplyProject.project.sceneContents || {}).some((content) => String(content || '').includes('Workflow drafted scene text')),
-            'workflow artifact adoption should write the draft before final approval'
-        );
-        await page.click('[data-workflow-approve]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-title]').textContent.includes('user-confirmation'));
-        await page.click('[data-workflow-approve]');
-        await page.waitForFunction(() => document.querySelector('[data-workflow-status]').textContent.includes('工作流已完成'));
-        assert.strictEqual(await page.evaluate(() => window.__workflowGenerationCalls), 2, 'workflow should generate outline and draft steps');
-        const workflowPrompt = await page.evaluate(() => window.__lastWorkflowPrompt);
-        assert.ok(workflowPrompt.includes('storm-road novel'), 'workflow prompt should include project brief');
-        assert.ok(workflowPrompt.includes('Ada remembers every route'), 'workflow prompt should include compendium context');
+        await page.waitForFunction(() => window.StoryWorkspace?.getSession()?.sceneId);
+        assert.strictEqual(await page.locator('[data-story-root]').isVisible(), true, 'workflow navigation opens the unified workspace');
+        assert.strictEqual(await page.locator('[data-workflow-start], [data-story-advanced-panel]').count(), 0, 'retired workflow controls must not be mounted');
+        const revising = page.waitForResponse(response => response.url().endsWith('/api/story-sessions/revise'));
+        await page.click('[data-story-revise]');
+        const revised = await revising;
+        assert.ok(revised.ok(), `saved-manuscript revision must succeed: ${revised.status()} ${await revised.text()}; request ${revised.request().postData()}`);
+        try {
+            await page.waitForSelector('[data-story-prose]:not([hidden]):not([readonly])', { timeout: 5000 });
+        } catch (error) {
+            const details = await page.evaluate(() => ({ phase: document.querySelector('[data-story-root]').dataset.phase, status: document.querySelector('[data-story-status]').textContent, candidateId: window.StoryWorkspace.getSession()?.activeCandidateId }));
+            throw new Error(`Opening a saved-manuscript candidate failed: ${JSON.stringify(details)}; ${error.message}`);
+        }
+        const savedStoryText = await page.locator('[data-story-prose]').inputValue();
+        await page.fill('[data-story-prose]', savedStoryText + '\nUnified workspace adopted scene text.');
+        await page.click('[data-story-save]');
+        await page.waitForFunction(() => !window.StoryWorkspace.hasUnsaved());
+        await page.click('[data-story-go="finish"]');
+        await page.click('[data-story-adopt]');
+        await page.waitForFunction(() => window.StoryWorkspace.getSession().adoptions.some(adoption => adoption.status === 'applied'));
 
         const createdListResponse = await fetch(servers.appUrl + '/api/list-projects');
         const createdListBody = await createdListResponse.json();
@@ -662,20 +634,16 @@ async function submitNativeName(page, value) {
             'native generation should append accepted prose to the active scene'
         );
         assert.ok(
-            Object.values(nativeSavedBody.project.sceneContents).some((text) => text.includes('Workflow drafted scene text')),
-            'workflow final approval should write draft text into the project'
+            Object.values(nativeSavedBody.project.sceneContents).some((text) => text.includes('Unified workspace adopted scene text.')),
+            'unified workspace adoption should write only the visible candidate into the project'
         );
         assert.ok(
             (nativeSavedBody.project.promptHistory || []).some((record) => record.beat === '让主角发现一封旧信。' && record.resultText.includes('Generated native prose.')),
             'native generation should save generation history records'
         );
         assert.ok(
-            (nativeSavedBody.project.promptHistory || []).some((record) => record.task === 'workflow:scene-draft' && record.resultText.includes('Workflow drafted scene text')),
-            'workflow generation should save generation history records'
-        );
-        assert.ok(
-            (nativeSavedBody.project.workflowRuns || []).some((run) => run.status === 'completed'),
-            'workflow runs should be stored in the project directory'
+            await page.evaluate(() => window.StoryWorkspace.getSession().candidates.some(candidate => candidate.text.includes('Unified workspace adopted scene text.'))),
+            'unified workspace should retain its separate candidate after adoption'
         );
         assert.ok(
             (nativeSavedBody.project.compendium || []).some((entry) => entry.title === 'Ada Navigator' && entry.body.includes('storm belt')),
@@ -780,7 +748,7 @@ async function submitNativeName(page, value) {
             return strip && strip.hidden;
         });
 
-        // Context strip: hidden on writer/compendium/workshop, visible on workflow
+        // The unified workflow owns its project header; the shared strip stays out of the workspace.
         await page.click('[data-view-target="compendium"]');
         await page.waitForFunction(function () {
             var strip = document.querySelector('[data-context-strip]');
@@ -792,14 +760,15 @@ async function submitNativeName(page, value) {
             return strip && strip.hidden;
         });
         await page.click('[data-view-target="workflow"]');
-        await page.waitForSelector('[data-context-strip]:not([hidden])');
-        await page.click('[data-context-goto-compendium]');
+        await page.waitForSelector('[data-story-project]');
+        assert.strictEqual(await page.locator('[data-context-strip]').isVisible(), false, 'workflow should not show a second project context header');
+        assert.ok((await page.locator('[data-story-project]').textContent()).includes('Desktop Draft'), 'workspace header identifies the current project');
+        await page.click('[data-view-target="compendium"]');
         await page.waitForFunction(function () {
             return document.querySelector('[data-view-panel="compendium"]') && document.querySelector('[data-view-panel="compendium"]').classList.contains('is-active');
         });
         await page.click('[data-view-target="workflow"]');
-        await page.waitForSelector('[data-context-strip]:not([hidden])');
-        await page.click('[data-context-goto-writer]');
+        await page.click('[data-story-open-writer]');
         await page.waitForFunction(function () {
             return document.querySelector('[data-view-panel="writer"]') && document.querySelector('[data-view-panel="writer"]').classList.contains('is-active');
         });
