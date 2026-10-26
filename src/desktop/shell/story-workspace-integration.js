@@ -1,19 +1,23 @@
+/* global setSettingsCategory */
 (function () {
     let refreshSequence = 0;
     let lastSnapshot = null;
     let lastSceneId = '';
+    let lastSavedRevision = '';
     let applyingProject = false;
     let contextSequence = 0;
     let pendingContext = null;
     // A failed flush leaves the previous story session in place; retry must still force the writer selection.
     let forcedSwitchProjectId = null;
+    const savedRevision = snapshot => JSON.stringify([snapshot?.writerRevision, snapshot?.filesystemSavedAt, snapshot?.project?.updatedAt]);
 
     function syncContext() {
         if (!window.StoryWorkspace || applyingProject) return;
         const snapshot = nativeEditorState.snapshot;
         const sceneId = nativeEditorState.activeSceneId || '';
-        if (pendingContext?.snapshot === snapshot && pendingContext.sceneId === sceneId) return pendingContext.promise;
-        if (!pendingContext && snapshot === lastSnapshot && sceneId === lastSceneId) return Promise.resolve(true);
+        const revision = savedRevision(snapshot);
+        if (pendingContext?.snapshot === snapshot && pendingContext.sceneId === sceneId && pendingContext.revision === revision) return pendingContext.promise;
+        if (!pendingContext && snapshot === lastSnapshot && sceneId === lastSceneId && revision === lastSavedRevision) return Promise.resolve(true);
         const previousSnapshot = pendingContext?.snapshot || lastSnapshot;
         const previousSceneId = pendingContext?.sceneId ?? lastSceneId;
         const forceScene = (!!previousSnapshot && previousSnapshot.project?.id === snapshot?.project?.id && sceneId !== previousSceneId)
@@ -36,7 +40,7 @@
         catch { loading = false; }
         const promise = Promise.resolve(loading).then(success => {
             if (sequence !== contextSequence) return false;
-            if (success !== true || snapshot !== nativeEditorState.snapshot || sceneId !== (nativeEditorState.activeSceneId || '')) {
+            if (success !== true || snapshot !== nativeEditorState.snapshot || sceneId !== (nativeEditorState.activeSceneId || '') || revision !== savedRevision(nativeEditorState.snapshot)) {
                 lastSnapshot = null;
                 lastSceneId = '';
                 return false;
@@ -44,6 +48,7 @@
             forcedSwitchProjectId = null;
             lastSnapshot = snapshot;
             lastSceneId = sceneId;
+            lastSavedRevision = revision;
             return true;
         }, () => {
             if (sequence === contextSequence) {
@@ -54,7 +59,7 @@
         }).finally(() => {
             if (pendingContext?.promise === promise) pendingContext = null;
         });
-        pendingContext = { snapshot, sceneId, promise };
+        pendingContext = { snapshot, sceneId, revision, promise };
         return promise;
     }
 
@@ -98,7 +103,44 @@
         return true;
     }
 
+    async function selectScene(projectId, sceneId) {
+        await prepareMutation({ projectId, write: false });
+        const snapshot = nativeEditorState.snapshot;
+        const scene = (snapshot?.scenes || []).find(item => item.id === sceneId);
+        if (!scene || projectId !== currentProjectId()) return false;
+        if (nativeEditorState.dirty || nativeEditorState.isSaving || nativeEditorState.generation?.inProgress) throw new Error('写作页有新修改，请先保存后再切换场景。');
+        applyingProject = true;
+        try {
+            nativeEditorState.activeSceneId = scene.id;
+            nativeEditorState.activeChapterId = scene.chapterId;
+            nativeEditorState.expandedChapterIds?.add(scene.chapterId);
+            snapshot.currentSceneId = scene.id;
+            snapshot.currentChapterId = scene.chapterId;
+            renderNativeEditor();
+            renderContextStrip();
+        } finally { applyingProject = false; }
+        lastSnapshot = snapshot;
+        lastSceneId = sceneId;
+        lastSavedRevision = savedRevision(snapshot);
+        forcedSwitchProjectId = null;
+        return true;
+    }
+
+    function modelLabel() {
+        if (typeof runtimeProviderConfig !== 'function' || typeof settingsState === 'undefined') return '';
+        const settings = normalizeDesktopSettings(settingsState.settings || {});
+        const profileId = settings.workflowGeneration?.providerProfileId || 'inherit';
+        const config = runtimeProviderConfig(profileId === 'inherit' ? {} : { profileId });
+        const profile = (settings.providerProfiles || []).find(item => item.id === profileId);
+        return `${profile?.name || (profileId === 'inherit' ? '默认写作连接' : config.provider || '工作流连接')} · ${config.model || '尚未选择模型'}`;
+    }
+
     window.syncStoryWorkspaceContext = syncContext;
     window.prepareStoryWorkspaceMutation = prepareMutation;
     window.applyStoryWorkspaceProject = applyProject;
+    window.selectStoryWorkspaceScene = selectScene;
+    window.getStoryWorkspaceModelLabel = modelLabel;
+    window.openStoryWorkspaceSettings = () => { setView('settings'); setSettingsCategory('workflow'); };
+    window.openStoryWorkspaceLibrary = () => setView('bookshelf');
+    window.openStoryWorkspaceWriter = () => setView('writer');
 })();
