@@ -751,6 +751,7 @@
                 if (elements.send) elements.send.disabled = workshopState.generating || !workshopState.input.trim();
             });
             elements.input.addEventListener('keydown', (event) => {
+                if (event.isComposing || event.keyCode === 229) return;
                 if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
                     sendWorkshopMessage();

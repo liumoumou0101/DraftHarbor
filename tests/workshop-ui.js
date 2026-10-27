@@ -34,6 +34,28 @@ const workshop = require('../desktop/services/workshop-service');
         await page.click('[data-companion-close]');
         await page.click('[data-view-target="workshop"]');
         assert.match(await page.locator('[data-workshop-input]').inputValue(), /还没发送的问题/);
+        const composition = await page.evaluate(async () => {
+            const input = document.querySelector('[data-workshop-input]');
+            const originalStart = window.WorkshopAgent.start;
+            let starts = 0;
+            window.WorkshopAgent.start = async () => { starts += 1; };
+            try {
+                const draft = input.value;
+                const composing = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+                input.dispatchEvent(composing);
+                const fallback = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true });
+                input.dispatchEvent(fallback);
+                const duringComposition = { prevented: composing.defaultPrevented || fallback.defaultPrevented, starts, value: input.value };
+                const ordinary = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+                input.dispatchEvent(ordinary);
+                return { draft, duringComposition, ordinaryPrevented: ordinary.defaultPrevented, starts };
+            } finally { window.WorkshopAgent.start = originalStart; }
+        });
+        assert.equal(composition.duringComposition.prevented, false, 'IME confirmation Enter keeps the native composing behavior');
+        assert.equal(composition.duringComposition.starts, 0, 'IME confirmation cannot start an agent task');
+        assert.equal(composition.duringComposition.value, composition.draft, 'IME confirmation preserves the unsent question');
+        assert.equal(composition.ordinaryPrevented, true);
+        assert.equal(composition.starts, 1, 'ordinary Enter still routes to the agent');
         await page.click('[data-companion-history-toggle]');
         await page.locator('.companion-task-instructions > summary').click();
         await page.check('[data-workshop-contract-enabled]');
