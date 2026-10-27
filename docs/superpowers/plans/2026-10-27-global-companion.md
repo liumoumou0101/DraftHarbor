@@ -62,7 +62,7 @@ Interfaces: `session.companion:{context,decisions,notices}` normalized additivel
 - [x] Independently review combined code; resolve material findings with regressions.
 - [x] Run lint, companion tests, workshop experiences, workflow and writer save tests; broaden only for integration risk.
 - [x] Visually exercise the actual app using isolated test data, keep screenshots.
-- [ ] Commit locally, integrate into main, package, run packaged smoke, verify shipped files, update launcher and Chinese handoff.
+- [x] Commit locally, integrate into main, package, run packaged smoke, verify shipped files, update launcher and Chinese handoff.
 
 ## Execution record
 
@@ -73,3 +73,4 @@ Interfaces: `session.companion:{context,decisions,notices}` normalized additivel
 - Final review: project boundary, delayed start, failed decision persistence/retry, bounded dismissed notices and last-task deletion received regression coverage.
 - Actual-app visual review used isolated local fixture; screenshot: `.ai_state/global-companion-20261027/companion-decisions.png`.
 - Final verification: `npm test` exited 0 on 2026-10-27, covering lint, smoke, unit/storage, desktop mainline, companion, reader, workflow and story suites. Log: `.ai_state/global-companion-20261027/full-test-final.log`.
+- Delivery: implementation `6474f98`, Chinese IME regression/fix `8fd8bd9`; fast-forward integrated locally. Final package and packaged smoke exited 0; 23 critical app.asar files match main bytes. Launcher points to `release/global-companion-20261027/win-unpacked/DraftHarbor.exe`.
