@@ -17,7 +17,7 @@ function fixture(fail = false) {
             return { ok: !fail, json: async () => fail ? { ok: false, error: 'offline' } : { ok: true, settings: { ...settingsState.settings, ...requests.at(-1).settings } } };
         }
     });
-    for (const file of ['settings.js', 'style-guard.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', file), 'utf8'), context);
+    for (const file of ['settings-mutations.js', 'settings.js', 'style-guard.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/desktop/shell', file), 'utf8'), context);
     context.styleGuardElements = () => elements;
     context.renderStyleGuardRows = () => {};
     context.renderStyleGuardCount = () => {};

@@ -49,7 +49,7 @@ async function settingsHarness() {
     console: { warn() {} },
   };
   vm.createContext(context);
-  for (const file of ['settings.js', 'story-workspace-integration.js', 'writer-global-prompt.js', 'style-guard.js']) {
+  for (const file of ['settings-mutations.js', 'settings.js', 'story-workspace-integration.js', 'writer-global-prompt.js', 'style-guard.js']) {
     vm.runInContext(await fs.readFile(path.join(__dirname, '../src/desktop/shell', file), 'utf8'), context);
   }
   context.renderSettingsForm = () => { counters.render++; };
@@ -136,7 +136,7 @@ const tests = [
       normalizeDesktopTheme: value => value,
     };
     vm.createContext(context);
-    vm.runInContext(await fs.readFile(path.join(__dirname, '../src/desktop/shell/settings.js'), 'utf8'), context);
+    for (const file of ['settings-mutations.js', 'settings.js']) vm.runInContext(await fs.readFile(path.join(__dirname, '../src/desktop/shell', file), 'utf8'), context);
     assert.equal(context.collectSettingsForm().workflowGeneration.model, 'vendor/unknown-custom-model');
     workflowProfile.value = 'b';
     const changed = context.collectSettingsForm().workflowGeneration;

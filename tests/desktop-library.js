@@ -1,3 +1,4 @@
+/* global settingsState */
 const assert = require('assert');
 const fs = require('fs/promises');
 const os = require('os');
@@ -28,12 +29,6 @@ async function openCompendiumMore(page) {
     if (await menu.isVisible()) return;
     await page.click('[data-compendium-more]');
     await page.waitForSelector('[data-compendium-more-menu]:not([hidden])');
-}
-
-async function acceptNextConfirm(page) {
-    page.once('dialog', async (dialog) => {
-        await dialog.accept();
-    });
 }
 
 async function openCompendiumPolicyDetails(page) {
@@ -486,11 +481,11 @@ async function submitNativeName(page, value) {
         await openGenerationAdvanced(page);
         await page.waitForSelector('[data-native-temperature]');
         await page.fill('[data-native-temperature]', '0.7');
-        await page.locator('[data-native-temperature]').dispatchEvent('change');
-        await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('生成参数已更新'));
+        await page.locator('[data-native-temperature]').press('Tab');
+        await page.waitForFunction(() => settingsState.settings.generationDefaults.temperature === 0.7 && !settingsState.mutationPending);
         await page.fill('[data-native-max-tokens]', '1800');
-        await page.locator('[data-native-max-tokens]').dispatchEvent('change');
-        await page.waitForFunction(() => document.querySelector('[data-native-save-status]').textContent.includes('生成参数已更新'));
+        await page.locator('[data-native-max-tokens]').press('Tab');
+        await page.waitForFunction(() => settingsState.settings.generationDefaults.maxTokens === 1800 && !settingsState.mutationPending);
         await page.selectOption('[data-native-generation-insert-mode]', 'append');
         await closeGenerationAdvanced(page);
         await page.evaluate(() => {
@@ -518,38 +513,26 @@ async function submitNativeName(page, value) {
         assert.ok(previewText.includes('Ada remembers every route'), 'prompt preview should include always-in-context compendium entry');
         await page.evaluate(() => document.querySelector('[data-native-prompt-dialog]').close());
         await page.waitForFunction(() => !document.querySelector('[data-native-prompt-dialog]').open);
+        const viewBeforeCompanion = await page.locator('#desktop-root').getAttribute('data-view');
         await page.click('[data-view-target="workshop"]');
+        await page.locator('[data-companion-shell]').waitFor({ state: 'visible' });
+        assert.strictEqual(await page.locator('#desktop-root').getAttribute('data-view'), viewBeforeCompanion, 'global companion leaves the current workspace in place');
+        await page.click('[data-companion-history-toggle]');
         await page.waitForSelector('[data-workshop-new]:not([disabled])');
+        const previousTaskId = await page.evaluate(() => window.WorkshopUI.session()?.id);
         await page.click('[data-workshop-new]');
-        await page.waitForFunction(() => document.querySelector('[data-workshop-title]').textContent.includes('对话'));
-        await page.evaluate(() => {
-            window.__workshopGenerationCalls = 0;
-            window.__draftHarborGenerationStub = async (prompt, onToken, config) => {
-                window.__workshopGenerationCalls += 1;
-                window.__lastWorkshopPrompt = prompt && prompt.asString ? prompt.asString() : JSON.stringify(prompt);
-                window.__lastWorkshopConfig = config;
-                for (const token of [' Workshop', ' answer', ' text.']) {
-                    await new Promise((resolve) => setTimeout(resolve, 5));
-                    onToken(token);
-                }
-            };
-        });
-        await page.fill('[data-workshop-input]', '讨论 @[Ada Navigator] 接下来该去哪里？');
-        await page.click('[data-workshop-send]');
-        await page.waitForFunction(() => window.__workshopGenerationCalls > 0);
-        await page.waitForFunction(() => document.querySelector('[data-workshop-messages]').textContent.includes('Workshop answer text.'));
-        const workshopPrompt = await page.evaluate(() => window.__lastWorkshopPrompt);
-        assert.ok(workshopPrompt.includes('Ada remembers every route'), 'workshop prompt should include referenced compendium context');
-        await page.waitForSelector('[data-workshop-output-actions]:not([hidden])');
-        acceptNextConfirm(page);
-        await page.click('[data-workshop-to-compendium]');
-        await page.waitForFunction(() => document.querySelector('[data-workshop-status]').textContent.includes('已转为资料条目'));
-        acceptNextConfirm(page);
-        await page.click('[data-workshop-to-summary]');
-        await page.waitForFunction(() => document.querySelector('[data-workshop-status]').textContent.includes('已写入当前场景摘要'));
-        acceptNextConfirm(page);
-        await page.click('[data-workshop-insert-draft]');
-        await page.waitForFunction(() => document.querySelector('[data-workshop-status]').textContent.includes('已插入当前正文'));
+        await page.waitForFunction(id => window.WorkshopUI.session()?.id && window.WorkshopUI.session().id !== id, previousTaskId);
+        const companionTaskId = await page.evaluate(() => window.WorkshopUI.session().id);
+        const companionDraft = '讨论 @[Ada Navigator] 接下来该去哪里？';
+        await page.fill('[data-workshop-input]', companionDraft);
+        await page.click('[data-companion-close]');
+        await page.click('[data-view-target="workshop"]');
+        assert.strictEqual(await page.locator('[data-workshop-input]').inputValue(), companionDraft, 'closing and reopening retains the unsent question');
+        await page.evaluate(() => window.Companion.flush());
+        const companionSessionsResponse = await fetch(servers.appUrl + '/api/workshop-sessions?projectId=' + encodeURIComponent(draftProjectId));
+        const companionSessionsBody = await companionSessionsResponse.json();
+        assert.ok(companionSessionsBody.sessions.some(session => session.id === companionTaskId), 'new companion task persists through the session API');
+        await page.click('[data-companion-close]');
         await page.click('[data-view-target="writer"]');
         await page.click('[data-native-focus-mode]');
         await page.waitForFunction(() => document.querySelector('[data-native-writer]').classList.contains('is-focus-mode'));
@@ -759,6 +742,7 @@ async function submitNativeName(page, value) {
             var strip = document.querySelector('[data-context-strip]');
             return strip && strip.hidden;
         });
+        await page.click('[data-companion-close]');
         await page.click('[data-view-target="workflow"]');
         await page.waitForSelector('[data-story-project]');
         assert.strictEqual(await page.locator('[data-context-strip]').isVisible(), false, 'workflow should not show a second project context header');
@@ -839,54 +823,38 @@ async function submitNativeName(page, value) {
             editor.dispatchEvent(new Event('select', { bubbles: true }));
         });
         await clickMoreAction(page, '[data-native-send-to-workshop]');
-        await page.waitForFunction(function () {
-            return document.querySelector('[data-view-panel="workshop"]') && document.querySelector('[data-view-panel="workshop"]').classList.contains('is-active');
-        });
-        await page.waitForFunction(function () {
-            var input = document.querySelector('[data-workshop-input]');
-            return input && input.value.includes('Discussion test excerpt');
-        });
-        var workshopInputValue = await page.locator('[data-workshop-input]').inputValue();
-        assert.ok(workshopInputValue.includes('Discussion test excerpt'), 'send to workshop should prefilled input with selected text');
+        await page.locator('[data-companion-shell]').waitFor({ state: 'visible' });
+        await page.waitForFunction(() => window.Companion.context()?.text === 'Discussion test excerpt.');
+        assert.strictEqual(await page.locator('#desktop-root').getAttribute('data-view'), 'writer', 'selected-text discussion leaves writer visible');
+        assert.strictEqual(await page.evaluate(() => window.Companion.context().kind), 'selection');
+        assert.ok(!(await page.locator('[data-workshop-input]').inputValue()).includes('Discussion test excerpt'), 'selected prose is pinned separately from the question');
 
-        // Workshop output to compendium: better title
-        await page.click('[data-view-target="workshop"]');
-        await page.waitForSelector('[data-workshop-new]:not([disabled])');
-        var currentSessionCount = await page.evaluate(function () {
-            return document.querySelectorAll('.desktop-workshop-session').length;
+        // Author planning choices persist without promoting an idea into manuscript or cards.
+        const companionManuscript = await page.locator('[data-native-scene-editor]').inputValue();
+        const companionRecord = await page.evaluate(async () => {
+            const session = window.WorkshopUI.session();
+            session.messages.push(window.DraftHarborWorkshopSchema.createWorkshopMessage({ id: 'library-legacy-record', role: 'assistant', content: '先前对话留下的创作记录。' }));
+            const historicalIds = session.messages.map(message => message.id);
+            session.companion.decisions.push({ id: 'library-accepted', text: '保留旧信的悬念', reason: '结尾尚未揭示', status: 'accepted', createdAt: new Date().toISOString() });
+            session.companion.decisions.push({ id: 'library-rejected', text: '立即揭示钥匙用途', reason: '避免提前解谜', status: 'rejected', createdAt: new Date().toISOString() });
+            await window.Companion.flush();
+            window.WorkshopUI.render();
+            return { id: session.id, historicalIds };
         });
-        if (currentSessionCount === 0) {
-            await page.click('[data-workshop-new]');
-            await page.waitForFunction(function () { return document.querySelector('[data-workshop-title]').textContent.includes('对话'); });
-        }
-        await page.fill('[data-workshop-input]', 'Discuss the compendium conversion test.');
-        await page.evaluate(function () {
-            window.__workshopGenerationCalls = 0;
-            window.__draftHarborGenerationStub = async function (prompt, onToken) {
-                window.__workshopGenerationCalls += 1;
-                for (var _i = 0, _a = ['Workshop', ' to ', 'compendium ', 'conversion ', 'result.']; _i < _a.length; _i++) {
-                    var token = _a[_i];
-                    await new Promise(function (resolve) { return setTimeout(resolve, 5); });
-                    onToken(token);
-                }
-            };
-        });
-        await page.click('[data-workshop-send]');
-        await page.waitForFunction(function () { return window.__workshopGenerationCalls > 0; });
-        await page.waitForFunction(function () {
-            return document.querySelector('[data-workshop-messages]').textContent.includes('Workshop to compendium conversion result.');
-        });
-        await page.waitForSelector('[data-workshop-output-actions]:not([hidden])');
-        acceptNextConfirm(page);
-        await page.click('[data-workshop-to-compendium]');
-        await page.waitForFunction(function () {
-            return document.querySelector('[data-workshop-status]').textContent.includes('已转为资料条目');
-        });
-        var workshopConvertStatus = await page.locator('[data-workshop-status]').textContent();
-        assert.ok(!workshopConvertStatus.includes('Workshop note'), 'workshop conversion should not use generic Workshop note title');
+        await page.click('[data-companion-tab="decisions"]');
+        assert.ok((await page.locator('[data-companion-decisions]').innerText()).includes('保留旧信的悬念'));
+        assert.ok((await page.locator('[data-companion-decisions]').innerText()).includes('立即揭示钥匙用途'));
+        const choicesResponse = await fetch(servers.appUrl + '/api/workshop-sessions?projectId=' + encodeURIComponent(draftProjectId));
+        const choicesBody = await choicesResponse.json();
+        const persistedChoices = choicesBody.sessions.find(session => session.id === companionRecord.id);
+        assert.strictEqual(persistedChoices.companion.decisions.find(choice => choice.id === 'library-accepted').status, 'accepted');
+        assert.strictEqual(persistedChoices.companion.decisions.find(choice => choice.id === 'library-rejected').status, 'rejected');
+        assert.deepStrictEqual(persistedChoices.messages.map(message => message.id), companionRecord.historicalIds, 'saving author decisions retains historical messages');
+        assert.strictEqual(await page.locator('[data-native-scene-editor]').inputValue(), companionManuscript, 'planning choices preserve the author manuscript');
+        await page.click('[data-companion-close]');
 
         await page.evaluate(() => {
-            localStorage.setItem('draftharbor:desktop:lastView', 'writer');
+            localStorage.setItem('draftharbor:desktop:lastView', 'workshop');
             localStorage.setItem('draftharbor:desktop:lastOpenedProjectId', 'book-1');
         });
         await page.reload({ waitUntil: 'domcontentloaded' });

@@ -11,7 +11,7 @@ const { startDesktopServers } = require('../desktop/local-server');
 const ORIGINAL = '雾贴着港口的石阶。沈砚把旧信收进衣袋，望向海关楼。\n\n他明知陆遥昨夜已经离港，却仍准备在码头等她，直到最后一班渡船熄灯。\n\n远处传来两声汽笛。守夜人提着灯走过，没有看见他掌心那枚破损的铜钥匙。';
 const REVISED = '雾贴着港口的石阶。沈砚把旧信收进衣袋，望向海关楼。\n\n他明知陆遥昨夜已经离港，仍决定在码头等到最后一班渡船熄灯。信里约定的不是会面，而是交接：只要灯还亮着，替她送消息的人就可能出现。\n\n远处传来两声汽笛。守夜人提着灯走过，没有看见他掌心那枚破损的铜钥匙。沈砚将钥匙攥紧，退进仓库门廊的阴影里。';
 
-async function createFixture() {
+async function createFixture(options = {}) {
     const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'draftharbor-workshop-agent-'));
     const requests = [];
     let servers;
@@ -25,6 +25,19 @@ async function createFixture() {
         { tool: 'stage_entry_create', args: { entry: { title: '破损的铜钥匙', type: 'item', body: '沈砚在港口守候时攥着的铜钥匙。具体用途尚未揭示。', tags: ['雾港', '线索'] }, reason: '记录已出现的线索，保留尚未揭示的用途。' } },
         { tool: 'final', args: { answer: '我查阅了《雾港的约定》和沈砚的人物资料。当前冲突在于：沈砚知道陆遥已离港，却没有明确的等候目的。\n\n建议补足“等待信使”的动机，同步人物摘要，并将铜钥匙收录为线索卡。下面是 3 项待确认修改，正文及资料卡尚未改变。' } }
     ];
+    const QUOTE = '陆遥昨夜已经离港';
+    const OTHER_ORIGINAL = '雪落在山城的钟楼上。林舟收起地图，准备独自翻越北岭。';
+    const AFTER_ORIGINAL = '别处，雨水沿着废弃灯塔的窗框滑落。许棠点亮一盏小灯，在航海日志上画出新的路线。';
+    const companionArtifacts = {
+        evidence: [{ kind: 'scene', id: 'scene-harbor', quote: QUOTE, note: '离港事实说明码头等候需要另一个具体目标。' }],
+        branches: [
+            { title: '等待信使，守住交接', action: '把等待陆遥改为等待信使，铜钥匙成为辨认凭证。', cost: '沈砚必须留在容易暴露身份的码头。', consequence: '交接能够推动失踪案调查，但信使可能被尾随。', beats: ['确认陆遥已经离港', '沈砚识别信使的暗号', '保留铜钥匙尚未揭示的用途'] },
+            { title: '追查离港记录', action: '让沈砚前往海关楼核对渡船记录。', cost: '离开码头可能错过交接。', consequence: '找到新的航线证据，同时失去信使的直接帮助。', beats: ['看见末班渡船熄灯', '决定查阅海关记录', '在记录中发现异常航线'] }
+        ],
+        handoff: { intent: '补足沈砚等待信使的动机，保留陆遥已经离港这一事实。', notes: '保留结尾守夜人、两声汽笛与破损铜钥匙的意象；不要提前揭示钥匙用途。' },
+        reminders: [{ text: '后续写作请复核沈砚等待的对象与陆遥离港事实是否一致。', kind: 'scene', id: 'scene-harbor', quote: QUOTE }]
+    };
+    if (options.companion) calls[calls.length - 1].args.artifacts = companionArtifacts;
     const provider = http.createServer(async (request, response) => {
         let raw = '';
         for await (const chunk of request) raw += chunk;
@@ -45,12 +58,21 @@ async function createFixture() {
         await projects.createProject(dataRoot, {
             id: 'agent-demo', title: '雾港来信', description: '项目助手功能验证用的临时作品。',
             chapters: [{ id: 'chapter-harbor', title: '第一章 · 雾港', order: 0 }],
-            scenes: [{ id: 'scene-harbor', chapterId: 'chapter-harbor', title: '雾港的约定', summary: '沈砚在码头等待陆遥。', content: ORIGINAL }]
+            scenes: [{ id: 'scene-harbor', chapterId: 'chapter-harbor', title: '雾港的约定', summary: '沈砚在码头等待陆遥。', content: ORIGINAL },
+                ...(options.companion ? [{ id: 'scene-after', chapterId: 'chapter-harbor', title: '别处的灯塔', summary: '许棠在灯塔规划路线。', content: AFTER_ORIGINAL }] : [])]
         });
         await cards.saveEntry(dataRoot, 'agent-demo', { id: 'card-shen', title: '沈砚', type: 'character', summary: '谨慎的海关抄写员，正在查找失踪的兄长。', body: '沈砚不轻信口头承诺。他与陆遥约定，在雾港等候她委托的信使。', tags: ['主角', '雾港'] });
         await workshop.saveSession(dataRoot, 'agent-demo', { id: 'session-demo', title: '核对雾港场景与人物动机', messages: [] });
+        if (options.companion) {
+            await projects.createProject(dataRoot, {
+                id: 'agent-other', title: '北岭雪途', description: '验证搭档作品边界的独立临时作品。',
+                chapters: [{ id: 'chapter-other', title: '第一章 · 山城', order: 0 }],
+                scenes: [{ id: 'scene-other', chapterId: 'chapter-other', title: '雪夜出发', summary: '林舟准备翻越北岭。', content: OTHER_ORIGINAL }]
+            });
+            await workshop.saveSession(dataRoot, 'agent-other', { id: 'session-other', title: '北岭出发计划', messages: [] });
+        }
         servers = await startDesktopServers({ appRoot: path.resolve(__dirname, '..'), dataRoot });
-        return { dataRoot, requests, servers, ORIGINAL, REVISED, close: async () => {
+        return { dataRoot, requests, servers, ORIGINAL, REVISED, QUOTE, OTHER_ORIGINAL, AFTER_ORIGINAL, companionArtifacts, options: { ...options }, close: async () => {
             servers.close();
             provider.closeAllConnections();
             await new Promise(resolve => provider.close(resolve));
@@ -67,7 +89,7 @@ async function createFixture() {
 module.exports = { createFixture };
 
 if (require.main === module) {
-    createFixture().then(fixture => {
+    createFixture({ companion: process.argv.includes('--companion') }).then(fixture => {
         console.log(JSON.stringify({ appUrl: fixture.servers.appUrl, dataRoot: fixture.dataRoot }));
         process.on('SIGINT', () => { fixture.close().then(() => process.exit(0)); });
     }).catch(error => { console.error(error); process.exitCode = 1; });

@@ -48,6 +48,9 @@ async function saveSession(dataRoot, projectId, sessionInput = {}) {
       updatedAt: now
     });
     const index = sessions.findIndex((session) => session.id === incoming.id);
+    if (index >= 0 && !Object.prototype.hasOwnProperty.call(sessionInput, 'companion')) {
+      incoming.companion = sessions[index].companion;
+    }
     if (index >= 0) {
       sessions[index] = {
         ...sessions[index],

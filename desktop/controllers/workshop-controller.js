@@ -22,7 +22,8 @@ function createController(dependencies) {
       if (action === 'start') {
         result = await workshopAgentService.start(dataRoot, {
           projectId: payload.projectId, sessionId: payload.sessionId,
-          message: payload.message, currentSceneId: payload.currentSceneId
+          message: payload.message, currentSceneId: payload.currentSceneId,
+          ...(payload.context === undefined ? {} : { context: payload.context })
         });
       } else {
         const runId = action === 'run' ? parsedUrl.searchParams.get('runId') : payload.runId;

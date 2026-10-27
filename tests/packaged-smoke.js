@@ -205,6 +205,22 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
       return Array.from(document.styleSheets).some(sheet => String(sheet.href || '').includes('story-workspace.css')) && getComputedStyle(node).display !== 'none';
     }), 'story stylesheet ships and workspace renders');
 
+    const beforeCompanion = await window.locator('#desktop-root').getAttribute('data-view');
+    await window.locator('[data-view-target="workshop"]').click();
+    await window.locator('[data-companion-shell]').waitFor({ state: 'visible' });
+    assert.strictEqual(await window.locator('#desktop-root').getAttribute('data-view'), beforeCompanion, 'packaged companion opens beside the current page');
+    await window.waitForFunction(() => !document.querySelector('[data-workshop-input]')?.disabled);
+    await window.locator('[data-workshop-input]').fill('Packaged companion draft stays in the window.');
+    await window.locator('[data-companion-close]').click();
+    await window.locator('[data-view-target="workshop"]').click();
+    assert.strictEqual(await window.locator('[data-workshop-input]').inputValue(), 'Packaged companion draft stays in the window.');
+    await window.locator('[data-companion-model-toggle]').click();
+    await window.locator('[data-companion-model]').fill('packaged-companion-model');
+    await window.locator('[data-companion-model-apply]').click();
+    await window.waitForFunction(() => document.querySelector('[data-companion-model-status]')?.textContent.includes('已保存'));
+    assert.strictEqual(await window.evaluate(async () => (await (await fetch('/api/settings')).json()).settings.companionGeneration.model), 'packaged-companion-model');
+    assert.strictEqual(await window.evaluate(() => typeof window.CompanionArtifacts.checkChangedSources), 'function');
+    await window.locator('[data-companion-close]').click();
     console.log('Packaged smoke test passed.');
   } catch (error) {
     console.error('Packaged smoke test failed:', error && error.stack ? error.stack : error);

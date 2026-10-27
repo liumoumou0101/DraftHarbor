@@ -84,6 +84,10 @@ async function updateSettings(dataRoot, patch = {}) {
       ...current.workflowGeneration,
       ...(patch.workflowGeneration || {})
     },
+    companionGeneration: {
+      ...current.companionGeneration,
+      ...(patch.companionGeneration || {})
+    },
     modelCatalogPreferences: {
       ...(current.modelCatalogPreferences || {}),
       ...(patch.modelCatalogPreferences || {})

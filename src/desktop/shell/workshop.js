@@ -14,6 +14,12 @@
         const projectId = currentProjectId();
         const snapshot = nativeEditorState.snapshot;
         if (state.projectId === projectId && state.snapshot === snapshot && state.sessionId === workshopState.selectedId) return;
+        const selected = selectedWorkshopSession();
+        if (state.projectId !== projectId || (selected && selected.projectId !== projectId)) {
+            workshopState.sessions = (snapshot?.workshopSessions || []).filter(session => session.projectId === projectId);
+            workshopState.selectedId = workshopState.sessions[0]?.id || '';
+            workshopState.selectedAssistantMessageId = '';
+        }
         if (state.chat) { state.chat.cancelled = true; state.chat.controller.abort(); state.chat = null; }
         workshopState.generating = false;
         if (state.projectId !== projectId || state.snapshot !== snapshot) state.loadId += 1;
@@ -291,9 +297,9 @@
                 elements.emptyState.hidden = false;
                 elements.emptyContent.replaceChildren();
                 const heading = document.createElement('h3');
-                heading.textContent = '想清楚再写';
+                heading.textContent = window.Companion ? '在你的故事旁边' : '想清楚再写';
                 const desc = document.createElement('p');
-                desc.textContent = '这里用来讨论人物、情节和下一场，不直接往稿纸里写。';
+                desc.textContent = window.Companion ? '打开一部作品，搭档就能带着正文与资料，陪你查证、推演和作出决定。' : '这里用来讨论人物、情节和下一场，不直接往稿纸里写。';
                 const action = document.createElement('button');
                 action.className = 'desktop-primary-action';
                 action.type = 'button';
@@ -304,11 +310,15 @@
                 elements.emptyState.hidden = false;
                 elements.emptyContent.replaceChildren();
                 const heading = document.createElement('h3');
-                heading.textContent = agentMode ? '让助手核对当前作品' : session ? '问一句' : '先想清楚';
+                heading.textContent = window.Companion ? '哪一处，让故事停了下来？' : agentMode ? '让助手核对当前作品' : session ? '问一句' : '先想清楚';
                 const desc = document.createElement('p');
-                desc.textContent = agentMode ? '描述你要核对或整理的内容。助手会读取需要的正文与资料，修改由你确认。' : '选一个开头，或自己输入。可用 @[资料] 和 #[场景] 带上上下文。';
+                desc.textContent = window.Companion ? '我会查阅作品、提出有依据的异议，把不同走法的代价摊开。最后由你决定。' : agentMode ? '描述你要核对或整理的内容。助手会读取需要的正文与资料，修改由你确认。' : '选一个开头，或自己输入。可用 @[资料] 和 #[场景] 带上上下文。';
                 elements.emptyContent.append(heading, desc);
-                appendWorkshopStarters(elements.emptyContent, agentMode ? [
+                appendWorkshopStarters(elements.emptyContent, window.Companion ? [
+                    '这里的人物行动可信吗？查阅前文，有依据地反驳我。',
+                    '保持结局不变，给我两条真正不同的走法，说明各自的代价。',
+                    '试演这场谈判，让它谈崩，但双方都不能突然犯蠢。'
+                ] : agentMode ? [
                     '核对当前场景的人物动机与资料是否一致，先列出发现。',
                     '整理当前作品中的伏笔，标出尚未交代的线索。',
                     '检查现有资料卡，提出需要补充或修正的内容。'
@@ -320,6 +330,7 @@
 
         renderWorkshopMessages();
         if (window.WorkshopAgent) window.WorkshopAgent.renderMode();
+        if (window.Companion) window.Companion.refresh();
         renderContextStrip();
     }
 
@@ -367,6 +378,7 @@
                 else content.textContent = text;
             }
             if (window.WorkshopAgent) window.WorkshopAgent.renderMessage(item, message);
+            if (window.Companion) window.Companion.renderArtifacts(item, message);
         }
         existing.forEach(item => item.remove());
         if (follow) messages.scrollTop = messages.scrollHeight;
@@ -564,6 +576,7 @@
         }
         workshopState.sessions = workshopState.sessions.filter((item) => item.id !== session.id);
         workshopState.selectedId = workshopState.sessions[0] ? workshopState.sessions[0].id : '';
+        if (captured.snapshot) captured.snapshot.workshopSessions = workshopState.sessions;
         renderWorkshop();
     }
 
@@ -653,6 +666,7 @@
     }
 
     async function sendNativeSelectionToWorkshop() {
+        if (window.Companion) { await window.Companion.openFromSelection(); return; }
         const projectId = currentProjectId();
         const payload = nativeSelectedOrSceneExcerpt();
         if (!projectId || !payload.scene || !payload.text) return;
@@ -772,6 +786,7 @@
         render: renderWorkshop, renderMessages: renderWorkshopMessages, elements: workshopElements,
         state: () => workshopState, native: () => nativeEditorState, compendium: () => compendiumState,
         input: rememberWorkshopInput, status: setWorkshopStatus, session: selectedWorkshopSession,
+        create: createWorkshopSession,
         stopChat: () => {
             const run = workshopSessionState.chat;
             if (!run) return;

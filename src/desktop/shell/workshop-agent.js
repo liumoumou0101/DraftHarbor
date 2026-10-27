@@ -7,7 +7,7 @@
     let bound = false;
     const ui = () => window.WorkshopUI;
     const key = () => `${ui().capture().projectId}:${ui().capture().sessionId}`;
-    const mode = () => modes.get(key()) || modes.get(`${ui().capture().projectId}:`) || 'chat';
+    const mode = () => document.querySelector('[data-companion-shell]') ? 'agent' : modes.get(key()) || modes.get(`${ui().capture().projectId}:`) || 'chat';
     const isBusy = () => !!mutation;
     const same = captured => ui().isCurrent(captured);
     const dirty = () => {
@@ -103,7 +103,7 @@
         const captured = ui().capture();
         const text = ui().state().input.trim();
         if (!captured.projectId || !captured.session || !text || ui().state().generating || active || mutation) return;
-        if (dirty()) { ui().status('正文或资料有未保存修改，请先保存后再使用项目助手。', 'error'); return; }
+        if (dirty() && !window.Companion) { ui().status('正文或资料有未保存修改，请先保存后再使用项目助手。', 'error'); return; }
         const record = { captured, run: null, message: window.DraftHarborWorkshopSchema.createWorkshopMessage({ role: 'assistant', content: '', meta: { workshopAgent: { status: 'running', steps: [{ label: '准备当前作品上下文' }] } } }), controller: new AbortController(), stopped: false, timer: null };
         active = record;
         ui().state().generating = true;
@@ -115,11 +115,13 @@
         ui().render();
         try {
             await savedHistory;
+            if (window.Companion) await window.Companion.flush();
             if (record.stopped || !same(captured)) { release(record); return; }
-            if (dirty()) throw new Error('正文或资料有新的未保存修改，请先保存。');
+            if (dirty() && !window.Companion) throw new Error('正文或资料有新的未保存修改，请先保存。');
             // Keep the start response observable even if the user leaves while
             // it is in flight, so the newly allocated server run can be stopped.
-            const result = await request('start', { projectId: captured.projectId, sessionId: captured.sessionId, message: text, currentSceneId: ui().native().activeSceneId || undefined });
+            const context = window.Companion ? window.Companion.context() : null;
+            const result = await request('start', { projectId: captured.projectId, sessionId: captured.sessionId, message: text, currentSceneId: context?.sceneId || ui().native().activeSceneId || undefined, ...(context ? { context } : {}) });
             if (!validRun(result.run, captured)) throw new Error('助手结果不属于当前作品或对话。');
             record.run = result.run;
             if (record.stopped || !same(captured)) {
@@ -236,7 +238,7 @@
         const signature = JSON.stringify([run, !!mutation, !!active, verified]);
         if (panel.dataset.signature === signature) return;
         panel.dataset.signature = signature;
-        const oldOpen = panel.querySelector('details')?.open;
+        const oldOpen = panel.querySelector('[data-workshop-agent-proposal]')?.open;
         panel.replaceChildren();
         const status = document.createElement('p');
         status.className = 'desktop-workshop-agent-status';
@@ -247,11 +249,16 @@
             const steps = document.createElement('ol');
             steps.className = 'desktop-workshop-agent-steps';
             for (const step of run.steps) { const li = document.createElement('li'); li.textContent = step.label || '处理当前作品'; steps.append(li); }
-            panel.append(steps);
+            if (window.Companion) {
+                const process = document.createElement('details');
+                const summary = document.createElement('summary'); summary.textContent = `查阅与处理过程 · ${run.steps.length} 步`;
+                process.append(summary, steps); panel.append(process);
+            } else panel.append(steps);
         }
         if (run.proposal?.changes?.length) {
             const preview = document.createElement('details');
-            preview.open = oldOpen === undefined ? true : oldOpen;
+            preview.dataset.workshopAgentProposal = '';
+            preview.open = oldOpen === undefined ? !window.Companion : oldOpen;
             const summary = document.createElement('summary');
             summary.textContent = `${run.status === 'applied' ? '已应用的修改' : '修改预览'} · ${run.proposal.changes.length} 处`;
             preview.append(summary);

@@ -1,3 +1,4 @@
+/* global settingsMutationBusy, beginSettingsMutation */
     function settingsElements() {
         return {
             form: document.querySelector('[data-settings-form]'),
@@ -1023,19 +1024,6 @@
             elements.model.value = meta.defaultModelHint;
         }
         renderSettingsModelOptions(provider);
-    }
-
-    function settingsMutationBusy() {
-        return !!(settingsState.loading || settingsState.saving || settingsState.mutationPending);
-    }
-
-    function beginSettingsMutation() {
-        if (settingsMutationBusy()) throw new Error('设置正在读取或保存，请稍后再试。');
-        const owner = {};
-        settingsState.mutationPending = owner;
-        return () => {
-            if (settingsState.mutationPending === owner) settingsState.mutationPending = null;
-        };
     }
 
     async function loadSettings() {

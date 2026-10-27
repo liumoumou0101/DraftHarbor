@@ -24,6 +24,8 @@
         bindCompendiumRewrite();
         bindCompendiumDraw();
         bindStyleGuard();
+        if (window.CompanionShell) window.CompanionShell.bind();
+        if (window.Companion) window.Companion.bind();
         bindWorkshop();
         if (typeof window.bindStoryWorkspace === 'function') window.bindStoryWorkspace();
         if (typeof window.bindStoryModelPicker === 'function') window.bindStoryModelPicker();
@@ -34,7 +36,8 @@
 
     async function restoreDesktopSession() {
         const state = getState();
-        const lastView = state ? state.loadInitialView() : 'bookshelf';
+        const savedView = state ? state.loadInitialView() : 'bookshelf';
+        const lastView = savedView === 'workshop' ? 'writer' : savedView;
         const needsProject = state && typeof state.viewNeedsProject === 'function'
             ? state.viewNeedsProject(lastView)
             : (lastView === 'writer' || lastView === 'compendium' || lastView === 'workshop' || lastView === 'workflow');
@@ -47,6 +50,7 @@
             if (project && project.health !== 'invalid' && typeof openDesktopProject === 'function') {
                 try {
                     await openDesktopProject(project, { view: lastView });
+                    if (savedView === 'workshop') window.CompanionShell?.open();
                     renderContextStrip();
                     return;
                 } catch (error) {

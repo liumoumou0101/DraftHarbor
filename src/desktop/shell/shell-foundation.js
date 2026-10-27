@@ -368,6 +368,10 @@
     }
 
     function setView(view) {
+        if (view === 'workshop' && window.CompanionShell) {
+            window.CompanionShell.open();
+            return;
+        }
         const state = getState();
         const nextView = state ? state.normalizeView(view) : 'bookshelf';
         const root = document.getElementById('desktop-root');

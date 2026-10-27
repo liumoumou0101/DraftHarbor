@@ -297,5 +297,23 @@
         return pending;
     }
     host.bindStoryWorkspace = bind; host.renderStoryWorkspace = render; host.openStoryWorkspace = () => { bind(); render(); };
-    host.StoryWorkspace = { setContext, flush, hasUnsaved: () => state.buffers.dirty, invalidate: () => { ++state.epoch; }, getSession: () => state.session };
+    async function prepareFromCompanion({ projectId, sceneId, intent } = {}) {
+        if (!intent?.trim() || projectId !== state.project?.id) throw new Error('当前作品尚未就绪，搭档的建议仍保留在窗口中。');
+        if (state.busy || running()) throw new Error('工作流正在生成，请完成或停止后再交接。');
+        return transition(async () => {
+            const token = owner();
+            if (!await settle(token) || !owns(token)) throw new Error('工作流的修改尚未保存，请重试。');
+            if (sceneId && sceneId !== state.session?.sceneId) await openScene(sceneId);
+            if (projectId !== state.project?.id || !state.session || (sceneId && state.session.sceneId !== sceneId)) throw new Error('场景已变化，搭档的建议尚未写入。');
+            const receiving = owner();
+            const previous = state.session.brief?.intent || '';
+            const incoming = intent.trim();
+            const next = previous.includes(incoming) ? previous : previous ? previous + '\n\n【搭档补充】\n' + incoming : incoming;
+            changed('brief.intent', next);
+            if (!await settle(receiving)) throw new Error('交接保存失败，建议仍保留在搭档窗口中。');
+            setPhase('prepare'); status('已接入搭档的创作决定，可以继续编辑准备。');
+            return { sceneId: state.session.sceneId, sessionId: state.session.id };
+        });
+    }
+    host.StoryWorkspace = { setContext, flush, prepareFromCompanion, hasUnsaved: () => state.buffers.dirty, invalidate: () => { ++state.epoch; }, getSession: () => state.session };
 })(typeof window !== 'undefined' ? window : globalThis);

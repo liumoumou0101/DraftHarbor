@@ -35,6 +35,38 @@
         };
     }
 
+    function normalizeCompanionState(input = {}) {
+        const source = input && typeof input === 'object' ? input : {};
+        const bounded = (value, max) => cleanString(value).slice(0, max);
+        const stableTime = value => {
+            const date = value ? new Date(value) : null;
+            return date && !Number.isNaN(date.getTime()) ? date.toISOString() : '';
+        };
+        let context = null;
+        const raw = source.context;
+        if (raw && ['scene', 'selection', 'entry', 'candidate', 'project'].includes(raw.kind)) {
+            context = { kind: raw.kind, title: bounded(raw.title, 500), text: String(raw.text || '').slice(0, 12000) };
+            ['sceneId', 'entryId'].forEach(key => { if (raw[key]) context[key] = bounded(raw[key], 300); });
+            if (raw.truncated || String(raw.text || '').length > 12000) context.truncated = true;
+        }
+        const decisions = (Array.isArray(source.decisions) ? source.decisions : [])
+            .filter(item => item && ['accepted', 'rejected', 'superseded'].includes(item.status) && cleanString(item.text))
+            .slice(-100).map((item, index) => {
+                const result = { id: bounded(item.id, 300) || 'decision-' + index, text: bounded(item.text, 4000), reason: bounded(item.reason, 4000), status: item.status, createdAt: stableTime(item.createdAt) };
+                if (item.branchId) result.branchId = bounded(item.branchId, 300);
+                return result;
+            });
+        const notices = (Array.isArray(source.notices) ? source.notices : [])
+            .filter(item => item && cleanString(item.text)).slice(-100).map((item, index) => {
+                const result = { id: bounded(item.id, 300) || 'notice-' + index, text: bounded(item.text, 4000), status: item.status === 'dismissed' ? 'dismissed' : 'new', createdAt: stableTime(item.createdAt) };
+                if (['scene', 'entry'].includes(item.kind)) result.kind = item.kind;
+                if (item.sourceId) result.sourceId = bounded(item.sourceId, 300);
+                if (item.quote) result.quote = bounded(item.quote, 4000);
+                return result;
+            });
+        return { context, decisions, notices };
+    }
+
     function createWorkshopSession(input = {}) {
         const now = timestamp(input.createdAt || input.created);
         const rawContract = input.directiveContract && typeof input.directiveContract === 'object'
@@ -45,6 +77,7 @@
             title: cleanString(input.title || input.name, '新对话') || '新对话',
             promptTemplateId: cleanString(input.promptTemplateId, 'default-workshop-coach') || 'default-workshop-coach',
             messages: Array.isArray(input.messages) ? input.messages.map(createWorkshopMessage) : [],
+            companion: normalizeCompanionState(input.companion),
             directiveContract: {
                 enabled: !!rawContract.enabled,
                 content: cleanString(rawContract.content),
@@ -73,6 +106,7 @@
 
     return {
         ROLES,
+        normalizeCompanionState,
         createWorkshopMessage,
         createWorkshopSession,
         normalizeWorkshopSessions

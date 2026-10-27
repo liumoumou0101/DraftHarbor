@@ -1,0 +1,65 @@
+/* global nativeEditorState workshopState */
+const assert = require('assert/strict');
+const { chromium } = require('playwright');
+const { createFixture } = require('./workshop-agent-fixture');
+const workshop = require('../desktop/services/workshop-service');
+
+(async () => {
+    const fixture = await createFixture({ companion: true });
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    try {
+        await page.goto(fixture.servers.appUrl);
+        await page.getByText('雾港来信', { exact: true }).first().dblclick();
+        await page.waitForFunction(() => nativeEditorState.snapshot?.project.id === 'agent-demo');
+        assert.equal((await page.locator('[data-view-target="workshop"]').innerText()).trim(), '搭档');
+        const originalView = await page.locator('#desktop-root').getAttribute('data-view');
+        await page.click('[data-view-target="workshop"]');
+        await page.locator('[data-companion-shell]').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#desktop-root').getAttribute('data-view'), originalView, 'opening companion leaves the manuscript in place');
+        await page.locator('[data-workshop-input]').fill('保持结局不变，核对这次等候的动机，给我两条不同的处理。');
+        await page.locator('[data-workshop-send]').click();
+        await page.waitForFunction(() => !workshopState.generating && !!document.querySelector('[data-companion-branch]'));
+        assert.equal(await page.locator('[data-companion-branch]').count(), 2);
+        await page.locator('[data-companion-branch-accept]').first().click();
+        await page.waitForFunction(() => workshopState.sessions[0].companion?.decisions.length === 1);
+        let saved = (await workshop.listSessions(fixture.dataRoot, 'agent-demo')).sessions[0];
+        await page.waitForFunction(() => document.querySelector('[data-companion-decision-status]')?.textContent.includes('已保存'));
+        saved = (await workshop.listSessions(fixture.dataRoot, 'agent-demo')).sessions[0];
+        assert.equal(saved.companion.decisions[0].status, 'accepted');
+        assert.equal(saved.companion.decisions[0].text.includes('等待信使'), true);
+        await page.locator('[data-companion-handoff]').first().click();
+        await page.locator('[data-companion-handoff-apply]').click();
+        await page.waitForFunction(() => document.querySelector('#desktop-root').dataset.view === 'workflow');
+        await page.waitForFunction(() => document.querySelector('[data-story-field="intent"]')?.value.includes('等待信使'));
+        await page.locator('[data-companion-close]').click();
+        await page.locator('[data-view-target="writer"]').first().click();
+        const editor = page.locator('[data-native-scene-editor]');
+        const unsaved = fixture.ORIGINAL + '\n作者尚未保存的新句子。';
+        await editor.fill(unsaved);
+        await page.evaluate(() => { const e = document.querySelector('[data-native-scene-editor]'); const start = e.value.indexOf('作者尚未'); e.setSelectionRange(start, e.value.length); });
+        await page.keyboard.press('Control+Shift+Space');
+        await page.locator('[data-companion-context-reset]').click();
+        await page.waitForFunction(() => window.Companion.context()?.text.includes('作者尚未保存'));
+        await page.locator('[data-workshop-input]').fill('只讨论这句，不修改正文。');
+        await page.locator('[data-workshop-send]').click();
+        await page.waitForFunction(() => !workshopState.generating);
+        assert.equal(await editor.inputValue(), unsaved, 'unsaved manuscript survives discussing it');
+        assert.equal(await page.evaluate(() => nativeEditorState.dirty), true);
+        const lastPrompt = JSON.stringify(fixture.requests.at(-1));
+        assert.ok(lastPrompt.includes('作者尚未保存的新句子'));
+        assert.ok(lastPrompt.includes('等待信使'), 'accepted decisions enter later model requests');
+        await page.locator('[data-companion-close]').click();
+        await editor.fill(unsaved.replace('陆遥昨夜已经离港', '陆遥仍留在港内'));
+        await page.waitForTimeout(1400);
+        assert.equal(await page.locator('[data-companion-shell]').isVisible(), false, 'a reminder never opens the companion');
+        assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('[data-native-scene-editor]')), true);
+        await page.locator('[data-view-target="workshop"]').click();
+        await page.locator('[data-companion-tab="notices"]').click();
+        await page.locator('[data-companion-notices]').getByText('引用内容已变化', { exact: false }).first().waitFor();
+        assert.deepEqual(errors, []);
+        console.log('Companion experience passed: global window, grounded branches, durable decisions, handoff, unsaved context and quiet notices.');
+    } finally { await browser.close(); await fixture.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });
