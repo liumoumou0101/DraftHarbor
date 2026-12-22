@@ -11,6 +11,9 @@
 | JSZip | Project package and EPUB ZIP processing | MIT OR GPL-3.0-or-later; DraftHarbor uses it under MIT |
 | StPageFlip 2.0.7 | Reader page-curl presentation | MIT; vendored browser build with a local animation-loop cleanup patch |
 | Noto Serif SC | Locally bundled writing typeface, complete variable font | SIL Open Font License 1.1; license in assets/fonts/noto-serif-sc/OFL.txt |
+| LXGW WenKai GB Screen (v1.530) | Locally bundled screen-reading writing typeface | SIL Open Font License 1.1; license in assets/fonts/lxgw-wenkai-screen/OFL.txt |
+| Noto Sans SC | Locally bundled sans-serif writing typeface, complete variable font | SIL Open Font License 1.1; license in assets/fonts/noto-sans-sc/OFL.txt |
+| Zhuque Fangsong (v0.212) | Locally bundled Fangsong writing typeface | SIL Open Font License 1.1; license in assets/fonts/zhuque-fangsong/OFL.txt |
 
 依赖版本由 `package-lock.json` 或对应的 `src/vendor/` 目录固定。许可证正文位于相应的 `node_modules/<package>/LICENSE*`、`NOTICE`、`ThirdPartyNotices.txt` 或 vendored 组件目录中。
 
