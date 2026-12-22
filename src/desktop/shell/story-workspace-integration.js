@@ -66,6 +66,7 @@
     async function prepareMutation(options = {}) {
         const projectId = String(options.projectId || '');
         if (!projectId || projectId !== currentProjectId()) throw new Error('当前项目已切换，请重新打开要处理的场景。');
+        if (window.NativeRevisionBatches?.busy()) throw new Error('请先停止本组修订，再更新正式正文。');
         const snapshot = nativeEditorState.snapshot;
         if (!await ensureNativeProjectSaved({ reason: 'story-workspace' })) {
             throw new Error('请先完成写作页的保存或停止生成，再继续创作。');
@@ -87,7 +88,7 @@
         const snapshot = await fetchProjectSnapshot({ id: project.id });
         if (sequence !== refreshSequence || snapshotBefore !== nativeEditorState.snapshot || project.id !== currentProjectId()) return false;
         const generation = nativeEditorState.generation || {};
-        if (nativeEditorState.dirty || nativeEditorState.isSaving || generation.inProgress || (generation.pendingSceneId && generation.text)) {
+        if (nativeEditorState.dirty || nativeEditorState.isSaving || generation.inProgress || window.NativeRevisionBatches?.busy() || (generation.pendingSceneId && generation.text)) {
             throw new Error('正文已更新，但写作页出现了新修改。请保留当前编辑，重新打开项目后查看最新正文。');
         }
         const scene = (snapshot.scenes || []).find((item) => item.id === sceneId);

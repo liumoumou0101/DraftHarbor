@@ -110,13 +110,16 @@
             return resolved.actual.family;
         }
         if (readerState.fontFamily === 'serif') {
-            return '"SimSun", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif';
+            return '"Noto Serif SC", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif';
         }
         if (readerState.fontFamily === 'sans-serif') {
-            return '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif';
+            return '"Noto Sans SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif';
         }
         if (readerState.fontFamily === 'kai') {
-            return '"KaiTi", "STKaiti", "Kaiti SC", "Noto Serif CJK SC", serif';
+            return '"LXGW WenKai GB Screen", "KaiTi", "STKaiti", "Kaiti SC", "Noto Serif SC", serif';
+        }
+        if (readerState.fontFamily === 'fangsong') {
+            return '"Zhuque Fangsong", "FangSong", "STFangsong", "Noto Serif SC", serif';
         }
         return '"Microsoft YaHei", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
     }

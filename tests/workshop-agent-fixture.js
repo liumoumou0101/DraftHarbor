@@ -49,6 +49,9 @@ async function createFixture(options = {}) {
         }).length;
         const call = calls[Math.min(previous, calls.length - 1)];
         response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        if (typeof options.reasoningSummary === 'string') {
+            response.write(`data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: options.reasoningSummary, thoughtSignature: 'fixture-thought-signature' }, finish_reason: null }] })}\n\n`);
+        }
         response.write(`data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(call) }, finish_reason: null }] })}\n\n`);
         response.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
     });
@@ -73,13 +76,13 @@ async function createFixture(options = {}) {
         }
         servers = await startDesktopServers({ appRoot: path.resolve(__dirname, '..'), dataRoot });
         return { dataRoot, requests, servers, ORIGINAL, REVISED, QUOTE, OTHER_ORIGINAL, AFTER_ORIGINAL, companionArtifacts, options: { ...options }, close: async () => {
-            servers.close();
+            await servers.close();
             provider.closeAllConnections();
             await new Promise(resolve => provider.close(resolve));
             await fs.rm(dataRoot, { recursive: true, force: true });
         } };
     } catch (error) {
-        if (servers) servers.close();
+        if (servers) await servers.close();
         provider.close();
         await fs.rm(dataRoot, { recursive: true, force: true });
         throw error;

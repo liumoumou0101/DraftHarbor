@@ -4,7 +4,7 @@
     }
 
     function hasPendingEdits() {
-        return nativeEditorState.dirty || nativeEditorState.isSaving || compendiumState.dirty || nativeEditorState.generation?.inProgress;
+        return nativeEditorState.dirty || nativeEditorState.isSaving || compendiumState.dirty || nativeEditorState.generation?.inProgress || window.NativeRevisionBatches?.busy();
     }
 
     window.refreshWorkshopAgentProject = async (projectId, snapshot, response = {}) => {

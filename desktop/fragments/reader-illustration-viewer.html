@@ -1,13 +1,36 @@
                     <dialog class="desktop-reader-illustration-viewer" data-reader-illustration-viewer data-reader-illustration-input aria-labelledby="reader-illustration-viewer-title">
-                        <header class="desktop-reader-illustration-viewer-header"><h2 id="reader-illustration-viewer-title">阅读配图</h2><button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-close>关闭</button></header>
+                        <header class="desktop-reader-illustration-viewer-header">
+                            <div class="desktop-reader-illustration-viewer-title-group">
+                                <h2 id="reader-illustration-viewer-title">阅读配图</h2>
+                                <span class="desktop-reader-illustration-viewer-badge" data-reader-illustration-viewer-count aria-live="polite"></span>
+                            </div>
+                            <button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-close>关闭</button>
+                        </header>
                         <div class="desktop-reader-illustration-viewer-viewport" data-reader-illustration-viewer-viewport tabindex="0" aria-label="配图，可滚动查看放大后的图片"><img data-reader-illustration-viewer-image alt="阅读配图"></div>
                         <div class="desktop-reader-illustration-thumbnails" data-reader-illustration-viewer-thumbnails role="group" aria-label="本页配图" hidden></div>
                         <p class="desktop-reader-illustration-viewer-caption" data-reader-illustration-viewer-caption></p>
                         <div class="desktop-reader-illustration-viewer-controls">
-                            <button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-prev>上一张</button><span data-reader-illustration-viewer-count aria-live="polite"></span><button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-next>下一张</button>
+                            <button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-prev>上一张</button>
+                            <button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-next>下一张</button>
+                            <span class="desktop-reader-illustration-viewer-sep" aria-hidden="true"></span>
                             <button class="desktop-reader-tool" type="button" data-reader-illustration-zoom-out aria-label="缩小配图">−</button><output data-reader-illustration-zoom-value>100%</output><button class="desktop-reader-tool" type="button" data-reader-illustration-zoom-in aria-label="放大配图">＋</button><button class="desktop-reader-tool" type="button" data-reader-illustration-zoom-reset>重置</button>
+                            <span class="desktop-reader-illustration-viewer-sep" aria-hidden="true"></span>
                             <button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-remove>移除</button><button class="desktop-reader-tool" type="button" data-reader-illustration-viewer-retry hidden>重试</button>
                         </div>
-                        <p class="desktop-reader-illustration-switch-hint" data-reader-illustration-switch-hint>滚轮、左右键或左右滑动切图；放大后滚动查看。</p>
+                        <p class="desktop-reader-illustration-switch-hint" data-reader-illustration-switch-hint>双击图片放大/复原 · 放大后按住拖拽平移 · Ctrl+滚轮缩放 · 左右键切图</p>
                         <p data-reader-illustration-viewer-status aria-live="polite"></p>
+                    </dialog>
+                    <dialog class="desktop-reader-illustration-gallery" data-reader-illustration-gallery-dialog data-reader-illustration-input aria-labelledby="reader-illustration-gallery-title">
+                        <header class="desktop-reader-illustration-gallery-header">
+                            <div>
+                                <p class="desktop-section-kicker">Illustration Gallery</p>
+                                <h2 id="reader-illustration-gallery-title">本书图集</h2>
+                            </div>
+                            <div class="desktop-reader-illustration-gallery-actions">
+                                <button class="desktop-reader-tool" type="button" data-reader-illustration-gallery-add>＋ 为当前页配图</button>
+                                <button class="desktop-reader-tool" type="button" data-reader-illustration-gallery-close>关闭</button>
+                            </div>
+                        </header>
+                        <p class="desktop-reader-hint desktop-reader-illustration-gallery-summary" data-reader-illustration-gallery-summary></p>
+                        <div class="desktop-reader-illustration-gallery-grid" data-reader-illustration-gallery-grid></div>
                     </dialog>

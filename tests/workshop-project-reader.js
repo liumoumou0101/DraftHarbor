@@ -67,7 +67,7 @@ async function test(name, run) {
   await test('project-root junction cannot expose an outside project', async (root, f) => {
     const linked = await linkOut(root, f.projectPath, true);
     if (!linked) return false;
-    assert.strictEqual((await projectStore.openProject(root, projectId)).id, projectId, 'legacy loader follows the junction');
+    await assert.rejects(projectStore.openProject(root, projectId), /链接|link/i, 'the central loader rejects project-root junctions too');
     await rejectBeforeRead(root, f.projectPath);
   });
   await test('scene-directory junction cannot expose outside Markdown', async (root, f) => {
@@ -75,7 +75,7 @@ async function test(name, run) {
     const linked = await linkOut(root, logical, true);
     if (!linked) return false;
     await fs.writeFile(paths.sceneMarkdownPath(f.projectPath, f.sceneId), 'EXTERNAL SCENE CONTENT');
-    assert.strictEqual((await projectStore.openProject(root, projectId)).scenes[0].content, 'EXTERNAL SCENE CONTENT');
+    await assert.rejects(projectStore.openProject(root, projectId), /链接|link/i, 'the central loader rejects scene-directory junctions too');
     await rejectBeforeRead(root, logical);
   });
   await test('compendium-directory junction cannot expose outside card bodies', async (root, f) => {

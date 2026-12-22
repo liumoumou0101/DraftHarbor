@@ -113,9 +113,20 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
       assert.strictEqual(await window.locator(`[data-native-desk-mode="${mode}"]`).isVisible(), true, `packaged ${mode} mode should be reachable`);
     }
     await window.locator('[data-native-desk-mode="conceive"]').click();
-    assert.strictEqual(await window.locator('[data-native-gen-task="beat"]').evaluate(node => node.classList.contains('is-active')), true, 'conceive should route to the real beat control');
+    const conceive = window.locator('[data-native-conceive-input]');
+    await conceive.fill('探索来客为什么在雨夜到访。');
+    await window.locator('[data-native-desk-expand-prompt]').click();
+    const promptEditor = window.locator('[data-native-desk-prompt-editor]');
+    assert.strictEqual(await promptEditor.inputValue(), '探索来客为什么在雨夜到访。');
+    await promptEditor.fill('给出三个方向。\n考虑来客不肯进门的理由。');
+    await window.getByRole('button', { name: '完成', exact: true }).click();
+    assert.strictEqual(await conceive.inputValue(), '给出三个方向。\n考虑来客不肯进门的理由。');
+    assert.strictEqual(await window.locator('[data-native-conceive-host]').isVisible(), true);
     await window.locator('[data-native-desk-mode="write"]').click();
     assert.strictEqual(await window.locator('[data-native-gen-task="continue"]').evaluate(node => node.classList.contains('is-active')), true, 'write should route to the real continuation control');
+    assert.strictEqual(await window.locator('[data-native-beat-input]').inputValue(), '', 'packaged writing and ideation drafts remain separate');
+    assert.match(await window.locator('[data-native-generate]').textContent(), /续写/, 'packaged continuation action is explicit');
+    assert.strictEqual(await window.locator('[data-native-revision-batch-count]').isVisible(), false, 'revision quantity belongs to revision mode');
 
     // Select exactly "Packaged" with native keyboard input. No model is called.
     await editor.focus();
@@ -125,6 +136,12 @@ const exePath = process.env.DRAFTHARBOR_PACKAGED_EXE || path.join(root, 'release
     await window.keyboard.up('Shift');
     await window.locator('[data-native-desk-mode="revise"]').click();
     await window.locator('[data-native-panel="rewrite"]').waitFor({ state: 'visible' });
+    const revisionCount = window.locator('[data-native-revision-batch-count]');
+    assert.strictEqual(await revisionCount.inputValue(), '3', 'packaged revision defaults to three drafts');
+    await revisionCount.selectOption('2');
+    assert.match(await window.locator('[data-native-start-rewrite]').textContent(), /2 份修订稿/, 'quantity changes the explicit revision action');
+    assert.strictEqual(await window.evaluate(() => !!window.NativeRevisionBatches), true, 'the packed revision controller is bound');
+    assert.strictEqual(await window.locator('[data-native-revision-batch-compare-candidate]').count(), 1, 'comparison ships its independent right-side picker');
     await window.locator('[data-native-revision-layer]').waitFor({ state: 'visible' });
     assert.strictEqual(await window.locator('[data-native-revision-mark]').textContent(), 'Packaged', 'packaged revision highlight should retain the exact selection');
     assert.strictEqual(await window.locator('[data-native-revision-excerpt]').textContent(), 'Packaged', 'packaged revision context should match the highlighted original');

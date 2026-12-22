@@ -1,8 +1,32 @@
-/* Locally bundled, complete font. No network request or demo-only glyph subset. */
+/* Locally bundled, complete OFL fonts. No network request or demo-only glyph subset. */
 @font-face {
     font-family: "Noto Serif SC";
     font-style: normal;
     font-weight: 200 900;
     font-display: swap;
     src: url("../../../assets/fonts/noto-serif-sc/NotoSerifSC-Variable.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "LXGW WenKai GB Screen";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../../../assets/fonts/lxgw-wenkai-screen/LXGWWenKaiGBScreen.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "Noto Sans SC";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("../../../assets/fonts/noto-sans-sc/NotoSansSC-Variable.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "Zhuque Fangsong";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("../../../assets/fonts/zhuque-fangsong/ZhuqueFangsong-Regular.ttf") format("truetype");
 }

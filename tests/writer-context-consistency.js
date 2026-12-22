@@ -80,4 +80,88 @@ for (const scope of ['all', 'current']) test(scope + ' replace invalidates both 
   const resolved = resolver.resolveContext({ project: { ...e.snapshot, scenes: [...e.snapshot.scenes, { id: 'next', chapterId: 'ch' }] }, selection: { currentSceneId: 'next' } });
   assert.strictEqual(resolved.sceneSummaries.length, 0, 'old summaries must not reenter automatic context');
 });
+
+test('buildNativeRewritePrompt injects scene metadata, compendium references, and prior scene summaries', () => {
+  const CompendiumSchema = require('../src/core/knowledge/compendium-schema');
+  const alwaysEntry = {
+    id: 'person-lin',
+    type: 'character',
+    title: '林舟',
+    content: '地图修复师，说话克制。',
+    alwaysInContext: true,
+    characterProfile: { voice: '简短冷静，少用感叹号' }
+  };
+  const mentionedEntry = {
+    id: 'place-harbor',
+    type: 'location',
+    title: '旧灯塔',
+    content: '潮湿的石阶与锈蚀铁门。',
+    contextPolicy: { mode: 'mention' }
+  };
+  const manualEntry = {
+    id: 'lore-seal',
+    type: 'lore',
+    title: '蜡封密信',
+    content: '只有港务局密使才使用的深蓝火漆。',
+    contextPolicy: { mode: 'manual' }
+  };
+  const prevScene = { id: 's-prev', chapterId: 'ch', title: '港口夜雨', summary: '林舟在码头接到神秘包裹。', order: 0 };
+  const currentScene = { id: 's-cur', chapterId: 'ch', title: '来信', summary: '林舟在桌前拆信。', povCharacter: '林舟', tense: 'past', order: 1 };
+  const body = '林舟推开窗，望向远处的旧灯塔。他拆开信封，手指微微发抖。';
+  const snapshot = {
+    project: { id: 'p' },
+    chapters: [{ id: 'ch', title: '第一章', summary: '风波初起。' }],
+    scenes: [prevScene, currentScene],
+    sceneContents: { 's-prev': '码头下雨了。', 's-cur': body },
+    compendium: [alwaysEntry, mentionedEntry, manualEntry]
+  };
+  const state = {
+    snapshot,
+    activeSceneId: 's-cur',
+    generation: {},
+    rewrite: {
+      instruction: '让动作更克制',
+      preset: 'custom',
+      rewriteContextChars: 1200,
+      regenerateUseContext: true,
+      regenerateContextChars: 8000,
+      selectionStart: 0,
+      selectionEnd: 15,
+      originalText: body.slice(0, 15)
+    },
+    context: { compendiumIds: ['lore-seal'], compendiumTags: [], chapterModes: {}, sceneModes: {} }
+  };
+  const editor = { value: body, selectionStart: 0, selectionEnd: 15, setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; } };
+  const context = vm.createContext({
+    nativeEditorState: state,
+    nativeEditorElements: () => ({ editor }),
+    currentProjectId: () => 'p',
+    rewritePromptState: { prompts: [] },
+    compendiumState: { entries: snapshot.compendium },
+    document: { createElement: tag => new Element(tag) },
+    window: { DraftHarborContextResolver: resolver, DraftHarborCompendiumSchema: CompendiumSchema }
+  });
+  ['writer-core.js', 'writer-prompts.js'].forEach(name => vm.runInContext(source(name), context));
+  context.nativeAvoidanceInstruction = () => '';
+  const prompt = context.buildNativeRewritePrompt();
+  assert.ok(prompt && Array.isArray(prompt.messages));
+  const userContent = prompt.messages[1].content;
+  assert.ok(userContent.includes('视角人物：林舟'), 'rewrite prompt must include scene POV');
+  assert.ok(userContent.includes('叙事时态：过去时'), 'rewrite prompt must include scene tense');
+  assert.ok(userContent.includes('地图修复师'), 'rewrite prompt must include always-in-context compendium');
+  assert.ok(userContent.includes('简短冷静，少用感叹号'), 'rewrite prompt must include character structured constraints');
+  assert.ok(userContent.includes('旧灯塔'), 'rewrite prompt must include mention-triggered compendium from selection');
+  assert.ok(userContent.includes('深蓝火漆'), 'rewrite prompt must include manually selected compendium');
+  assert.ok(userContent.includes('林舟在码头接到神秘包裹'), 'rewrite prompt must include previous scene summary');
+
+  const regenWithContext = context.buildNativeRegenerateSelectionPrompt();
+  assert.ok(regenWithContext.messages[1].content.includes('地图修复师'), 'regenerate prompt with context must include compendium');
+  assert.ok(regenWithContext.messages[1].content.includes('林舟在码头接到神秘包裹'), 'regenerate prompt with context must include prior scene summary');
+
+  state.rewrite.regenerateUseContext = false;
+  const regenWithoutContext = context.buildNativeRegenerateSelectionPrompt();
+  assert.ok(!regenWithoutContext.messages[1].content.includes('参考资料'), 'regenerate prompt without context must respect unchecked toggle');
+  assert.ok(!regenWithoutContext.messages[1].content.includes('前情与引用场景'), 'regenerate prompt without context must omit prior scenes');
+});
+
 assert.deepStrictEqual(failures, [], failures.join(', '));

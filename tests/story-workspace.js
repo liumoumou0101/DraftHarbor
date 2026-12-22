@@ -320,5 +320,41 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
         await knowledge.el('adopt').onclick(); assert.deepStrictEqual(Array.from(adoptedIds), change === 'manual' ? [] : ['new-knowledge'], change + ' adopts only selected valid current proposals'); assert(knowledge.el('status').textContent.includes('已采用'), 'successful adoption status is not overridden by historical cancelled generation');
     }
     const storage = new Map(); const theme = harness(storage); theme.el('theme').onclick(); assert.strictEqual(theme.el('root').dataset.palette, 'night'); const nightReload = harness(storage); assert.strictEqual(nightReload.el('root').dataset.palette, 'night', 'night preference survives reload'); nightReload.el('theme').onclick(); const dayReload = harness(storage); assert.strictEqual(dayReload.el('root').dataset.palette, 'day', 'day preference survives reload'); assert.strictEqual(dayReload.el('theme').textContent, '夜读');
-    console.log('story workspace: input acknowledgement, sequential revisions, failed-save retention and project fencing passed');
+    const thoughts = harness();
+    let storedThoughts = {
+        ...session('thoughts'),
+        job: { id: 'live', action: 'draft', status: 'running', reasoning: '先检查人物的动机。<script>literal</script>', model: 'gemini-4-argon', createdAt: '2026-11-05T14:00:00Z' },
+        reasoningHistory: [{ id: 'older', action: 'prepare', status: 'completed', reasoning: '旧方向：让冲突来自人物的选择。', model: 'another-model', createdAt: '2026-11-05T13:00:00Z' }]
+    };
+    thoughts.respond(request => request.url.endsWith('/create') || request.url.includes('/session?') ? { ok: true, session: storedThoughts } : { ok: true, sessions: [] });
+    let copiedThoughts;
+    thoughts.host.navigator = { clipboard: { writeText: async text => { copiedThoughts = text; } } };
+    await thoughts.host.StoryWorkspace.setContext({ project: project('thoughts') });
+    assert.strictEqual(thoughts.el('reasoning').hidden, false, 'summary entry is visible during scene creation');
+    assert.strictEqual(thoughts.el('reasoning').open, true, 'a new running generation exposes its summary');
+    assert.strictEqual(thoughts.el('reasoning-text').textContent, storedThoughts.job.reasoning, 'model text is rendered literally and separately from candidate prose');
+    assert.strictEqual(thoughts.el('prose').value, '候选原文');
+    assert.match(thoughts.el('reasoning-meta').textContent, /gemini-4-argon/);
+    thoughts.el('reasoning').open = false;
+    storedThoughts = { ...storedThoughts, job: { ...storedThoughts.job, reasoning: storedThoughts.job.reasoning + '再核对叙事距离。' } };
+    await thoughts.host.StoryWorkspace.setContext({ project: project('thoughts') });
+    assert.strictEqual(thoughts.el('reasoning').open, false, 'polling must respect an explicit collapse');
+    assert.match(thoughts.el('reasoning-text').textContent, /再核对叙事距离/);
+    thoughts.el('reasoning-history').value = 'older';
+    thoughts.el('reasoning-history').onchange();
+    assert.strictEqual(thoughts.el('reasoning-text').textContent, '旧方向：让冲突来自人物的选择。');
+    await thoughts.el('reasoning-copy').onclick();
+    assert.strictEqual(copiedThoughts, '旧方向：让冲突来自人物的选择。', 'copy follows selected generation, never the latest prose');
+    await thoughts.host.StoryWorkspace.setContext({ project: project('thoughts') });
+    assert.strictEqual(thoughts.el('reasoning-history').value, 'older', 'live updates do not steal history selection');
+    storedThoughts = { ...storedThoughts, job: { id: 'no-summary', action: 'review', status: 'completed', reasoning: '', createdAt: '2026-11-05T15:00:00Z' } };
+    await thoughts.host.StoryWorkspace.setContext({ project: project('thoughts') });
+    assert.match(thoughts.el('reasoning-status').textContent, /未返回/);
+    assert.strictEqual(thoughts.el('reasoning-copy').disabled, true);
+    assert.strictEqual(thoughts.el('reasoning-text').hidden, true);
+    storedThoughts = session('fresh-thoughts');
+    await thoughts.host.StoryWorkspace.setContext({ project: project('fresh-thoughts') });
+    assert.strictEqual(thoughts.el('reasoning-text').textContent, '', 'switching scenes cannot leak another scene summary');
+    assert.match(thoughts.el('reasoning-status').textContent, /尚无|尚未|生成后/);
+    console.log('story workspace: input safety, generation summary history/copy and project fencing passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

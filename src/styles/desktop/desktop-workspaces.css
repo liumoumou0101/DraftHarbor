@@ -1400,11 +1400,11 @@
     letter-spacing: 0.01em;
 }
 
-.desktop-reader-stage[data-reader-indent-enabled="true"] .desktop-reader-content p {
+.desktop-reader-stage[data-reader-indent-enabled="true"] .desktop-reader-content p[data-reader-block] {
     text-indent: 2em;
 }
 
-.desktop-reader-stage[data-reader-indent-enabled="true"] .desktop-reader-content p:first-child {
+.desktop-reader-stage[data-reader-indent-enabled="true"] .desktop-reader-content p[data-reader-block][data-reader-start-offset]:not([data-reader-start-offset="0"]) {
     text-indent: 0;
 }
 

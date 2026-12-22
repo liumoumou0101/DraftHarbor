@@ -178,6 +178,13 @@ const cases = [
         assert.strictEqual(state.phase, 'answer');
         assert.ok(!/等待思考流/.test(state.displayed + state.text + state.label), JSON.stringify(state));
     }],
+    ['completed prose without a summary has a visible explanation', async page => {
+        await renderState(page, { inProgress: false, text: 'Visible completed prose.', reasoning: '' });
+        assert.strictEqual(await page.locator('[data-native-reasoning-toggle]').isVisible(), true);
+        await openReasoning(page);
+        assert.match(await page.locator('[data-native-reasoning-text]').textContent(), /本次接口未返回/);
+        assert.strictEqual(await page.locator('[data-native-reasoning-copy]').isDisabled(), true);
+    }],
     ['unchanged reasoning retains its text node and selection through answer renders', async page => {
         await renderState(page, { inProgress: true, reasoning: 'A retained reasoning paragraph.' });
         await openReasoning(page);

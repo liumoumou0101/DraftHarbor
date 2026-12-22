@@ -1,0 +1,50 @@
+<dialog class="manuscript-versions" data-mv-dialog aria-labelledby="manuscript-versions-title">
+    <header class="mv-header">
+        <div><p class="mv-eyebrow">稿件可以改，也可以回来</p><h2 id="manuscript-versions-title">版本历史 <span data-mv-project></span></h2></div>
+        <button type="button" data-mv-close aria-label="关闭版本历史">×</button>
+    </header>
+    <div class="mv-scope" role="group" aria-label="版本恢复范围">
+        <button type="button" data-mv-scope="scene" aria-pressed="true">当前场景</button>
+        <button type="button" data-mv-scope="project" aria-pressed="false">整部小说</button>
+        <p>这里保存的是稿件版本。查看和对照不会改变正文。</p>
+    </div>
+    <div class="mv-layout">
+        <aside class="mv-sidebar" aria-label="稿件版本时间线">
+            <div class="mv-time-locator">
+                <label data-mv-at-label>按时间定位（本地时间）<input type="datetime-local" data-mv-at aria-label="定位到这个时间之前的版本，本地时间"></label>
+                <div><button type="button" data-mv-locate>定位</button><button type="button" data-mv-clear-at>清除</button></div>
+            </div>
+            <p class="mv-sidebar-heading">已保留的版本</p>
+            <div class="mv-timeline" data-mv-list></div>
+            <button type="button" class="mv-more" data-mv-more hidden>加载更早版本</button>
+            <div class="mv-capacity">
+                <p data-mv-storage>正在读取版本容量…</p>
+                <p class="mv-small" data-mv-window></p>
+                <details data-mv-limits><summary>历史容量设置</summary>
+                    <label>容量上限（MiB）<input type="number" min="1" max="4096" step="1" data-mv-quota value="256"></label>
+                    <label>最多保留版本数<input type="number" min="10" max="10000" step="1" data-mv-max-versions value="1000"></label>
+                    <p class="mv-small">满额时清理最早的未固定版本。已固定和恢复保护版本会保留。</p>
+                    <button type="button" data-mv-save-limits>保存容量设置</button>
+                </details>
+            </div>
+        </aside>
+        <section class="mv-main" aria-label="稿件版本对照">
+            <div class="mv-version-heading"><h3 data-mv-title>选择一个版本</h3><p data-mv-meta></p></div>
+            <div class="mv-version-tools" data-mv-tools hidden>
+                <label>版本名称<input data-mv-name maxlength="120" placeholder="例如：保留悬念的结尾" aria-label="版本名称"></label>
+                <button type="button" data-mv-save-name>保存名称</button><button type="button" data-mv-pin aria-pressed="false">固定此版本</button>
+            </div>
+            <div class="mv-scene-row" data-mv-scene-row hidden><label>对照场景<select data-mv-scene aria-label="选择要对照的场景"></select></label></div>
+            <p class="mv-small" data-mv-structure></p>
+            <div class="mv-comparison">
+                <section><header><strong>所选历史稿</strong><span data-mv-old-label></span></header><pre data-mv-old-text tabindex="0" aria-label="所选版本全文，只读"></pre></section>
+                <section><header><strong>当前已保存稿</strong><span data-mv-current-label></span></header><pre data-mv-current-text tabindex="0" aria-label="当前已保存稿全文，只读"></pre></section>
+            </div>
+            <p class="mv-small" data-mv-effect>选择版本后可查看完整正文。</p>
+        </section>
+    </div>
+    <footer class="mv-footer">
+        <div><p data-mv-status role="status" aria-live="polite"></p><p class="mv-small">恢复前会先保存当前稿，并保留一个可恢复回来的版本。</p></div>
+        <div class="mv-footer-actions"><button type="button" data-mv-return hidden>回到恢复前</button><button type="button" class="mv-primary" data-mv-restore disabled>恢复这一场到所选版本</button></div>
+    </footer>
+</dialog>

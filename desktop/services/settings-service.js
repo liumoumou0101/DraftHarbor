@@ -211,6 +211,18 @@ function validateLiveResponse(raw, transport, secrets = []) {
     const details = extractErrorDetails(raw, secrets);
     return { ok: false, error: details.message || 'AI Provider 返回了错误响应。' };
   }
+  if (transport === 'google-generative') {
+    const candidates = Array.isArray(payload && payload.candidates) ? payload.candidates : [];
+    const candidate = candidates.find((item) => item && (item.index === 0 || item.index === undefined));
+    const parts = candidate && candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+    const finishReason = String((candidate && candidate.finishReason) || '');
+    if ((payload && payload.promptFeedback && payload.promptFeedback.blockReason) || finishReason !== 'STOP' || parts.some((part) => part && part.functionCall)) {
+      return { ok: false, error: finishReason ? `AI Provider 未正常结束测试响应（${finishReason}）。` : 'AI Provider 响应缺少正常结束状态。' };
+    }
+    return textFromContent(parts.filter((part) => part && part.thought !== true))
+      ? { ok: true }
+      : { ok: false, error: 'AI Provider 没有返回可见正文。' };
+  }
   if (transport === 'responses') {
     const status = String(payload && payload.status || '').toLowerCase();
     if (status !== 'completed' || (payload && payload.incomplete_details)) {

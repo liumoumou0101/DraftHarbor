@@ -308,6 +308,19 @@ function createController(dependencies) {
       });
     }
 
+    if (request.method === 'POST' && pathname === '/api/reader/illustrations/update') {
+      return respond(response, async () => {
+        const payload = await readJsonPayload(request);
+        const result = await readerIllustrationStore.updateReaderIllustration(
+          dataRoot,
+          payload.documentId,
+          payload.illustrationId,
+          payload.patch || payload
+        );
+        return { ok: true, record: result.record, illustration: result.illustration };
+      });
+    }
+
     if (request.method === 'POST' && pathname === '/api/reader/illustrations/delete') {
       return respond(response, async () => {
         const payload = await readJsonPayload(request);

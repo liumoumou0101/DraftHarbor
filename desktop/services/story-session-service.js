@@ -23,6 +23,33 @@ function conflict(message = "内容已变化，请刷新后重试") {
   return e;
 }
 const now = () => new Date().toISOString();
+const REASONING_LIMIT = 100000;
+const REASONING_HISTORY_LIMIT = 20;
+function reasoningState(job = {}) {
+  const text = String(job.reasoning || "");
+  return {
+    reasoning: text.slice(0, REASONING_LIMIT),
+    reasoningTruncated: !!job.reasoningTruncated || text.length > REASONING_LIMIT,
+  };
+}
+function archiveReasoning(s) {
+  const job = s.job;
+  if (!job) return;
+  // Keep only public job metadata, never provider event payloads or signatures.
+  const record = {
+    id: job.id,
+    action: job.action,
+    status: job.status,
+    ...reasoningState(job),
+    model: String(job.model || "").slice(0, 300),
+    createdAt: job.createdAt || "",
+    ...(job.candidateId ? { candidateId: job.candidateId } : {}),
+  };
+  s.reasoningHistory = [
+    record,
+    ...(s.reasoningHistory || []).filter(item => item.id !== record.id),
+  ].slice(0, REASONING_HISTORY_LIMIT);
+}
 const memoryDigest = (entries) =>
   d.digest(
     JSON.stringify(
@@ -100,8 +127,8 @@ function createStorySessionService({
       (token, meta) => {
         if (!meta || !meta.type || meta.type === "content") {
           text += token;
-          onToken(token);
         }
+        onToken(token, meta);
       },
       signal,
     );
@@ -126,10 +153,22 @@ function createStorySessionService({
   async function read(p, o, project) {
     const s = await store.read(p, o.sessionId);
     if (!s || s.projectId !== o.projectId) throw new Error("写作会话不存在");
-    if (s.job?.status === "running" && !activeJobs.has(p + ":" + s.id)) {
-      s.job.status = "interrupted";
-      s.job.error = { message: "上次生成已中断，原候选已保留" };
-      await save(p, s);
+    if (!Array.isArray(s.reasoningHistory)) s.reasoningHistory = [];
+    if (s.job) Object.assign(s.job, reasoningState(s.job));
+    if (s.job?.status === "running") {
+      const active = activeJobs.get(p + ":" + s.id);
+      if (active?.jobId === s.job.id) {
+        // Polling sees even the latest unflushed chunk without changing the
+        // author's optimistic edit revision or write timestamp.
+        Object.assign(s.job, reasoningState(active.job), {
+          partialText: active.job.partialText,
+        });
+      } else {
+        s.job.status = "interrupted";
+        s.job.error = { message: "上次生成已中断，原候选已保留" };
+        archiveReasoning(s);
+        await save(p, s);
+      }
     }
     await recover(p, s, project);
     return s;
@@ -279,8 +318,8 @@ function createStorySessionService({
       (s) => s.projectId === o.projectId && s.sceneId === scene.id,
     );
     if (prior) {
-      await recover(p, prior, project);
-      return response(p, prior, project);
+      const existing = await read(p, { ...o, sessionId: prior.id }, project);
+      return response(p, existing, project);
     }
     const s = {
       id: d.id(),
@@ -297,6 +336,7 @@ function createStorySessionService({
       activeCandidateId: "",
       adoptions: [],
       job: null,
+      reasoningHistory: [],
       updatedAt: now(),
     };
     await save(p, s);
@@ -526,11 +566,16 @@ function createStorySessionService({
       }
       const knowledge = await memory(p, project);
       const assembled = promptFor(o.action, s, knowledge, o);
+      const generation = await generationMetadata(o.dataRoot);
       const job = {
         id: d.id(),
         action: o.action,
         status: "running",
         partialText: "",
+        reasoning: "",
+        reasoningTruncated: false,
+        model: generation.model,
+        createdAt: now(),
         error: null,
       };
       s.job = job;
@@ -546,7 +591,7 @@ function createStorySessionService({
       };
       const controller = new AbortController();
       const key = p + ":" + s.id;
-      activeJobs.set(key, { controller, jobId: job.id });
+      activeJobs.set(key, { controller, jobId: job.id, job });
       const snapshotSession = JSON.parse(JSON.stringify(s));
       backgroundScope.runInAsyncScope(() =>
         setImmediate(() =>
@@ -576,7 +621,39 @@ function createStorySessionService({
     key,
   ) {
     let raw = "",
-      lastPersist = 0;
+      lastPersist = 0,
+      persistTimer;
+    const persistProgress = () => {
+      if (controller.signal.aborted || activeJobs.get(key)?.jobId !== job.id) return;
+      lastPersist = Date.now();
+      void withProjectWriteLock(p, async () => {
+        const s = await store.read(p, original.id);
+        if (s?.job?.id === job.id && s.job.status === "running") {
+          Object.assign(s.job, reasoningState(job), { partialText: raw });
+          await store.write(p, s);
+        }
+      }).catch(error => {
+        // Windows can briefly deny an atomic rename while a reader has the
+        // destination open. A quiet stream must still durably save its tail.
+        if (["EPERM", "EACCES", "EBUSY"].includes(error.code) &&
+          !controller.signal.aborted && activeJobs.get(key)?.jobId === job.id &&
+          !persistTimer) {
+          persistTimer = setTimeout(() => {
+            persistTimer = undefined;
+            persistProgress();
+          }, 250);
+        }
+      });
+    };
+    const scheduleProgress = () => {
+      if (Date.now() - lastPersist > 250) persistProgress();
+      else if (!persistTimer) {
+        persistTimer = setTimeout(() => {
+          persistTimer = undefined;
+          persistProgress();
+        }, 250);
+      }
+    };
     try {
       const result = await invoke({
         dataRoot: o.dataRoot,
@@ -586,19 +663,19 @@ function createStorySessionService({
         prompt: assembled.prompt,
         context: assembled.context,
         signal: controller.signal,
-        onToken(token) {
+        onToken(token, meta) {
           if (controller.signal.aborted) return;
-          raw = d.bounded(raw + String(token || ""), 100000);
-          if (Date.now() - lastPersist > 250) {
-            lastPersist = Date.now();
-            void withProjectWriteLock(p, async () => {
-              const s = await store.read(p, original.id);
-              if (s?.job?.id === job.id && s.job.status === "running") {
-                s.job.partialText = raw;
-                await store.write(p, s);
-              }
-            }).catch(() => {});
+          if (meta?.type === "reasoning") {
+            const text = job.reasoning + String(token || "");
+            job.reasoning = text.slice(0, REASONING_LIMIT);
+            job.reasoningTruncated ||= text.length > REASONING_LIMIT;
+          } else if (!meta?.type || meta.type === "content") {
+            raw = d.bounded(raw + String(token || ""), 100000);
+            job.partialText = raw;
+          } else {
+            return;
           }
+          scheduleProgress();
         },
       });
       if (controller.signal.aborted) return;
@@ -616,6 +693,7 @@ function createStorySessionService({
           scene?.updatedAt !== basis.sourceUpdatedAt ||
           d.digest(scene?.content || "") !== basis.sourceDigest ||
           memoryDigest(await memory(p, project)) !== basis.memoryDigest;
+        let resultCandidateId;
         if (o.action === "prepare") {
           if (changed) throw conflict("输入已变化，方向结果已过期");
           s.decisions = reply.decisions.map((x) => ({
@@ -635,6 +713,7 @@ function createStorySessionService({
               ? d.replaceRange(assembled.text, o.range, reply)
               : reply;
           const c = addCandidate(s, text, o.action, basis.candidateId, basis);
+          resultCandidateId = c.id;
           c.stale = changed;
           c.protectionIssues = d.protectionIssues(
             text,
@@ -664,8 +743,16 @@ function createStorySessionService({
           }
           if (c) c.review = review;
           else s.sourceReview = review;
+          if (c) resultCandidateId = c.id;
         }
-        s.job = { ...job, status: "completed", partialText: "", error: null };
+        s.job = {
+          ...job,
+          status: "completed",
+          partialText: "",
+          error: null,
+          ...(resultCandidateId ? { candidateId: resultCandidateId } : {}),
+        };
+        archiveReasoning(s);
         await save(p, s);
       });
     } catch (error) {
@@ -680,9 +767,11 @@ function createStorySessionService({
             ? { code: error.code, message: error.message, status: 409 }
             : bridge.publicProviderError(error),
         };
+        archiveReasoning(s);
         await save(p, s);
       }).catch(() => {});
     } finally {
+      clearTimeout(persistTimer);
       if (activeJobs.get(key)?.jobId === job.id) activeJobs.delete(key);
     }
   }
@@ -693,6 +782,7 @@ function createStorySessionService({
       if (s.job?.status === "running") {
         s.job.status = "cancelled";
         s.job.partialText = "";
+        archiveReasoning(s);
         await save(p, s);
       }
       return response(p, s, project);

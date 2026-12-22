@@ -59,6 +59,95 @@ async function completed(page) {
 }
 
 const cases = [
+    ['summary streaming preserves a real text selection and the reader scroll position', async page => {
+        await page.fill('[data-workshop-input]', '核对选中的摘要'); await page.click('[data-workshop-send]');
+        await page.waitForFunction(() => !!window.chat);
+        await page.evaluate(() => {
+            window.chat.token('人物动机先行。\n'.repeat(100), { type: 'reasoning' });
+            const content = document.querySelector('[data-workshop-reasoning] pre');
+            window.summaryTextNode = content.firstChild;
+            const range = document.createRange(); range.setStart(content.firstChild, 0); range.setEnd(content.firstChild, 4);
+            window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
+            content.scrollTop = 120;
+            window.chat.token('新增的摘要片段。', { type: 'reasoning' });
+        });
+        assert.strictEqual(await page.evaluate(() => window.getSelection().toString()), '人物动机');
+        assert.strictEqual(await page.evaluate(() => document.querySelector('[data-workshop-reasoning] pre').firstChild === window.summaryTextNode), true);
+        assert.strictEqual(await page.locator('[data-workshop-reasoning] pre').evaluate(node => node.scrollTop), 120);
+        await page.evaluate(() => window.chat.resolve());
+    }],
+    ['the first summary chunk respects a waiting disclosure the reader closed', async page => {
+        await page.fill('[data-workshop-input]', '先收起摘要'); await page.click('[data-workshop-send]');
+        await page.waitForFunction(() => !!window.chat);
+        const panel = page.locator('[data-workshop-reasoning]');
+        assert.strictEqual(await panel.evaluate(node => node.open), true);
+        await panel.locator('summary').click();
+        await page.evaluate(() => window.chat.token('第一段模型摘要。', { type: 'reasoning' }));
+        assert.strictEqual(await panel.evaluate(node => node.open), false);
+        await page.evaluate(() => window.chat.resolve());
+    }],
+    ['saved summaries render separately, copy safely and keep disclosure open across updates', async page => {
+        await page.evaluate(() => {
+            window.copied = [];
+            Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => window.copied.push(text) } });
+            window.run.reasoningSummary = { text: '比较人物动机与代价。', status: 'completed', truncated: false, provider: 'opencode-go', model: 'actual-generation-model' };
+            window.runtimeProviderConfig = () => ({ provider: 'custom', model: 'later-ui-selection' });
+        });
+        await agent(page); await completed(page);
+        const summary = page.locator('[data-workshop-reasoning]');
+        assert.strictEqual(await summary.count(), 1);
+        assert.ok((await summary.locator('summary').textContent()).includes('模型思考摘要'));
+        assert.ok(!(await page.locator('.desktop-workshop-message-text').last().textContent()).includes('比较人物动机'));
+        if (!await summary.evaluate(node => node.open)) await summary.locator('summary').click();
+        assert.ok((await summary.locator('[data-workshop-reasoning-model]').textContent()).includes('actual-generation-model'));
+        assert.ok(!(await summary.locator('[data-workshop-reasoning-model]').textContent()).includes('later-ui-selection'));
+        await summary.locator('[data-workshop-reasoning-copy]').click();
+        assert.deepStrictEqual(await page.evaluate(() => window.copied), ['比较人物动机与代价。']);
+        await page.evaluate(() => { workshopState.sessions[0].messages.at(-1).meta.workshopAgent.reasoningSummary.text += '保留悬念。'; renderWorkshop(); });
+        assert.strictEqual(await summary.evaluate(node => node.open), true);
+        assert.ok((await summary.locator('pre').textContent()).includes('保留悬念。'));
+        const saved = await page.evaluate(() => window.requests.filter(item => item.action === 'save').at(-1).body.session.messages.at(-1));
+        assert.strictEqual(saved.meta.workshopAgent.reasoningSummary.text, '比较人物动机与代价。');
+    }],
+    ['live summaries persist during polling and remain readable when the run later expires', async page => {
+        await page.evaluate(() => { window.run.status = 'running'; window.run.reasoningSummary = { text: '', status: 'waiting', truncated: false }; });
+        await agent(page);
+        await page.waitForFunction(() => window.requests.some(item => item.action === 'start'));
+        await page.evaluate(() => { window.run.reasoningSummary = { text: '正在核对这一幕。', status: 'streaming', truncated: false }; });
+        await page.waitForFunction(() => window.requests.some(item => item.action === 'save' && item.body.session.messages.at(-1)?.meta?.workshopAgent?.reasoningSummary?.text === '正在核对这一幕。'));
+        assert.ok((await page.locator('[data-workshop-reasoning]').textContent()).includes('正在核对这一幕。'));
+        await page.click('[data-workshop-stop]');
+        await page.waitForFunction(() => !workshopState.generating);
+        await page.evaluate(() => {
+            const snapshot = structuredClone(window.requests.filter(item => item.action === 'save').at(-1).body.session);
+            snapshot.messages.at(-1).meta.workshopAgent.status = 'completed';
+            window.failures.run = { status: 404, error: 'Expired run' };
+            nativeEditorState.snapshot = { project: { id: 'project-a', title: 'Project A' }, workshopSessions: [snapshot] };
+            workshopState.sessions = [snapshot]; renderWorkshop(); window.WorkshopAgent.restore();
+        });
+        await page.waitForFunction(() => document.querySelector('[data-workshop-agent-result]').textContent.includes('操作已过期'));
+        assert.ok((await page.locator('[data-workshop-reasoning]').textContent()).includes('正在核对这一幕。'));
+        assert.ok((await page.locator('[data-workshop-reasoning-status]').textContent()).includes('保留'));
+    }],
+    ['empty and legacy records explain missing summaries without inventing content', async page => {
+        await page.evaluate(() => { window.run.reasoningSummary = { text: '', status: 'not-returned', truncated: false }; });
+        await agent(page); await completed(page);
+        assert.ok((await page.locator('[data-workshop-reasoning-status]').textContent()).includes('未返回'));
+        assert.strictEqual(await page.locator('[data-workshop-reasoning-copy]').count(), 0);
+        await page.evaluate(() => { delete workshopState.sessions[0].messages.at(-1).meta.workshopAgent.reasoningSummary; renderWorkshop(); });
+        assert.ok((await page.locator('[data-workshop-reasoning-status]').textContent()).includes('未保存'));
+    }],
+    ['ordinary discussion stores reasoning apart from prose and preserves it on cancellation', async page => {
+        await page.fill('[data-workshop-input]', '继续讨论'); await page.click('[data-workshop-send]');
+        await page.waitForFunction(() => !!window.chat);
+        await page.evaluate(() => { window.chat.token('先检查人物选择。', { type: 'reasoning', thoughtSignature: 'ignored-signature' }); window.chat.token('正文建议。', { type: 'content' }); });
+        await page.click('[data-workshop-stop]'); await page.waitForFunction(() => !workshopState.generating);
+        const saved = await page.evaluate(() => window.requests.filter(item => item.action === 'save').at(-1).body.session.messages.at(-1));
+        assert.strictEqual(saved.content, '正文建议。');
+        assert.strictEqual(saved.meta.reasoningSummary.text, '先检查人物选择。');
+        assert.strictEqual(saved.meta.reasoningSummary.status, 'cancelled');
+        assert.ok(!JSON.stringify(saved).includes('ignored-signature'));
+    }],
     ['ordinary discussion remains the default and the assistant clearly scopes changes', async page => {
         assert.strictEqual(await page.locator('[data-workshop-status]').textContent(), '1 个对话');
         assert.strictEqual(await page.getAttribute('[data-workshop-mode="chat"]', 'aria-pressed'), 'true');

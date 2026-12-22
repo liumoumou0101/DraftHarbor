@@ -176,9 +176,73 @@
         renderRange();
     }
     function renderRange() { q('repair').hidden = !state.range; q('range').textContent = state.range?.quote || ''; }
+    const reasoningActionLabels = { prepare: '探索方向', draft: '试写', repair: '局部修订', review: '检查草稿', extract: '提取信息' };
+    const reasoningStatusLabels = { running: '生成中', completed: '已完成', cancelled: '已停止', failed: '生成失败', interrupted: '已中断' };
+    function reasoningRecords() {
+        const history = Array.isArray(state.session?.reasoningHistory) ? state.session.reasoningHistory : [];
+        const job = state.session?.job;
+        return (job?.id ? [job, ...history.filter(item => item.id !== job.id)] : history).filter(item => item && typeof item.id === 'string').slice(0, 21);
+    }
+    function selectedReasoningRecord() { return reasoningRecords().find(item => item.id === state.reasoningSelectedId); }
+    function renderReasoning() {
+        const panel = q('reasoning'), pre = q('reasoning-text'), select = q('reasoning-history');
+        if (!panel || !pre || !select) return;
+        panel.hidden = !state.session;
+        const records = reasoningRecords(), jobId = state.session?.job?.id || '';
+        if (state.reasoningSessionId !== state.session?.id) {
+            state.reasoningSessionId = state.session?.id;
+            state.reasoningSelectedId = '';
+            state.reasoningJobId = '';
+            state.reasoningOptionsKey = '';
+            panel.open = false;
+        }
+        if (jobId !== state.reasoningJobId || !records.some(item => item.id === state.reasoningSelectedId)) {
+            state.reasoningJobId = jobId;
+            state.reasoningSelectedId = records[0]?.id || '';
+            if (state.session?.job?.status === 'running') panel.open = true;
+        }
+        const optionsKey = JSON.stringify(records.map(item => [item.id, item.action, item.status, item.createdAt]));
+        if (optionsKey !== state.reasoningOptionsKey) {
+            select.replaceChildren();
+            records.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.id;
+                const date = item.createdAt && new Date(item.createdAt);
+                const time = date && Number.isFinite(date.getTime()) ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+                option.textContent = [reasoningActionLabels[item.action] || '生成', reasoningStatusLabels[item.status] || '已保存', time].filter(Boolean).join(' · ');
+                select.appendChild(option);
+            });
+            state.reasoningOptionsKey = optionsKey;
+        }
+        select.value = state.reasoningSelectedId;
+        select.hidden = !records.length;
+        const record = selectedReasoningRecord(), text = typeof record?.reasoning === 'string' ? record.reasoning : '';
+        q('reasoning-meta').textContent = record ? [reasoningActionLabels[record.action] || '生成', record.model, reasoningStatusLabels[record.status] || '已保存'].filter(Boolean).join(' · ') : '';
+        q('reasoning-summary-status').textContent = record ? text ? `${reasoningStatusLabels[record.status] || '已保存'} · ${text.length} 字` : record.status === 'running' ? '等待摘要' : '未返回摘要' : '生成后可查看';
+        q('reasoning-status').textContent = !record ? '尚无思考摘要记录；下次生成后可在这里查看。'
+            : !text ? record.status === 'running' ? '正在等待接口返回可显示的思考摘要…' : '本次接口未返回可显示的思考摘要。'
+                : record.reasoningTruncated ? '摘要较长，仅保留前 100000 字。'
+                    : ['cancelled', 'failed', 'interrupted'].includes(record.status) ? '生成已中断；这里保留中断前收到的摘要。' : '接口返回的思考摘要，仅供对照创作要求，不会写入正文。';
+        const recordChanged = pre.dataset.recordId !== (record?.id || '');
+        const selection = host.getSelection?.();
+        const reading = !!(selection && !selection.isCollapsed && (pre.contains?.(selection.anchorNode) || pre.contains?.(selection.focusNode)));
+        const previousTop = pre.scrollTop || 0;
+        const follow = (pre.scrollHeight || 0) - previousTop - (pre.clientHeight || 0) < 48 && !reading;
+        const oldText = pre.textContent || '';
+        if (recordChanged || oldText !== text) {
+            if (!recordChanged && pre.firstChild && text.startsWith(oldText)) pre.appendChild(document.createTextNode(text.slice(oldText.length)));
+            else pre.textContent = text;
+            pre.scrollTop = recordChanged ? 0 : follow ? pre.scrollHeight : previousTop;
+        }
+        pre.dataset.recordId = record?.id || '';
+        pre.hidden = !text;
+        q('reasoning-copy').disabled = !text;
+        if (recordChanged) q('reasoning-feedback').textContent = '';
+    }
     function render() {
         if (!q('root')) return;
         const session = state.session, candidate = active(), locked = state.busy || running() || state.loading || !!state.transitionDepth;
+        renderReasoning();
         q('root').setAttribute('aria-busy', String(locked));
         q('root').dataset.hasCandidate = String(!!candidate);
         q('root').dataset.phase = state.phase;
@@ -234,6 +298,18 @@
         all('go').forEach(b => b.onclick = () => setPhase(b.dataset.storyGo));
         q('prose').addEventListener('input', () => { clearRange(); changed('candidateText', q('prose').value); renderRange(); });
         q('prose').addEventListener('mouseup', captureRange); q('prose').addEventListener('keyup', captureRange);
+        if (q('reasoning-history')) q('reasoning-history').onchange = () => { state.reasoningSelectedId = q('reasoning-history').value; renderReasoning(); };
+        if (q('reasoning-copy')) q('reasoning-copy').onclick = async () => {
+            const record = selectedReasoningRecord(), sessionId = state.session?.id;
+            if (!record?.reasoning) return;
+            try {
+                if (!host.navigator?.clipboard?.writeText) throw new Error('clipboard unavailable');
+                await host.navigator.clipboard.writeText(record.reasoning);
+                if (sessionId === state.session?.id && record.id === state.reasoningSelectedId) q('reasoning-feedback').textContent = '已复制思考摘要';
+            } catch (_error) {
+                if (sessionId === state.session?.id && record.id === state.reasoningSelectedId) q('reasoning-feedback').textContent = '复制未完成，可以选中文字后复制。';
+            }
+        };
         q('history').onchange = safeAction(() => { const token = owner(), selectedId = q('history').value; return transition(async () => { if (!await settle(token)) return; if (selectedId !== active()?.id) clearRange(); state.accepted.clear(); changed('activeCandidateId', selectedId); await flush(); }); });
         all('action').forEach(b => b.onclick = safeAction(async () => {
             const action = b.dataset.storyAction;

@@ -98,6 +98,14 @@
         drawerReturnFocus: null,
         layoutMode: 'auto',
         effectiveLayoutMode: 'double-page',
+        illustrationStyle: (() => {
+            try {
+                const saved = localStorage.getItem('draftharbor.reader.illustrationStyle');
+                return saved === 'inline' ? 'inline' : 'spread';
+            } catch {
+                return 'spread';
+            }
+        })(),
         pageIndex: 0,
         pages: [],
         prefetchedPages: [],

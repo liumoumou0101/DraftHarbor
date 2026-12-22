@@ -153,6 +153,29 @@ function createWorkshopAgentService(dependencies = {}) {
     return message.slice(0, 600);
   }
 
+  function appendReasoning(record, token, newRound) {
+    if (typeof token !== 'string' || !token) return;
+    const summary = record.public.reasoningSummary;
+    if (!summary.truncated) {
+      let text = summary.text + (newRound && summary.text ? '\n\n' : '') + token;
+      if (record.config.apiKey) text = text.split(record.config.apiKey).join('[已隐藏]');
+      if (text.length > 100000) {
+        const marker = '\n[摘要过长，已截断]';
+        text = text.slice(0, 100000 - marker.length) + marker;
+        summary.truncated = true;
+      }
+      summary.text = text;
+    }
+    summary.status = 'streaming';
+    touch(record);
+  }
+
+  function finishReasoning(record) {
+    const summary = record.public.reasoningSummary;
+    summary.status = record.public.status === 'completed'
+      ? (summary.text ? 'completed' : 'not-returned') : record.public.status;
+  }
+
   function observe(record, value) {
     const output = JSON.stringify(value);
     record.readChars += output.length;
@@ -278,6 +301,7 @@ function createWorkshopAgentService(dependencies = {}) {
     if (JSON.stringify(messages).length > limits.maxPromptChars) throw failure('本轮上下文已达上限，请缩小讨论范围');
     let text = '';
     let finishReason = '';
+    let receivedReasoning = false;
     const signal = record.abort.signal;
     let onAbort;
     const aborted = new Promise((_resolve, reject) => {
@@ -292,6 +316,10 @@ function createWorkshopAgentService(dependencies = {}) {
           return streamGeneration(prompt, (token, meta) => {
             if (signal.aborted) return;
             if (meta && meta.type === 'finish') finishReason = String(meta.reason || meta.finishReason || '');
+            if (meta && meta.type === 'reasoning') {
+              appendReasoning(record, token, !receivedReasoning);
+              if (typeof token === 'string' && token) receivedReasoning = true;
+            }
             if (!meta || meta.type === 'content' || meta.type === 'reasoning') {
               const value = String(token || '');
               record.outputChars += value.length;
@@ -340,6 +368,7 @@ function createWorkshopAgentService(dependencies = {}) {
       }
     } finally {
       clearTimeout(timer);
+      finishReasoning(record);
       touch(record);
       release(record);
       // Large source snapshots and provider secrets need not remain for preview/apply.
@@ -389,7 +418,7 @@ function createWorkshopAgentService(dependencies = {}) {
       const id = randomUUID();
       const timestamp = new Date(now()).toISOString();
       const record = {
-        public: { id, projectId, sessionId, status: 'running', answer: '', steps: [], createdAt: timestamp, updatedAt: timestamp, ...(sourceContext ? { context: clone(sourceContext) } : {}) },
+        public: { id, projectId, sessionId, status: 'running', answer: '', steps: [], reasoningSummary: { text: '', status: 'waiting', truncated: false, provider: config.provider, model: config.model }, createdAt: timestamp, updatedAt: timestamp, ...(sourceContext ? { context: clone(sourceContext) } : {}) },
         key, dataRoot, root: rootKey(dataRoot), touchedAt: now(), project, scenes, entries, currentSceneId,
         config, abort: new AbortController(), read: new Map(), changes: new Map(), readChars: 0, outputChars: 0
       };
@@ -411,6 +440,7 @@ function createWorkshopAgentService(dependencies = {}) {
     if (record.public.status === 'applying') throw failure('正在保存改动，请等待完成', 409);
     if (['running', 'completed'].includes(record.public.status)) {
       record.public.status = 'cancelled';
+      finishReasoning(record);
       record.abort.abort(failure('讨论已取消'));
       record.proposal = null;
       record.public.steps.forEach((step) => { if (step.status === 'running') step.status = 'cancelled'; });

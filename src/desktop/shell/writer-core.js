@@ -39,19 +39,37 @@
         return Math.min(max, Math.max(min, number));
     }
 
+    const WRITER_BUILTIN_FONTS = Object.freeze({
+        serif: '"Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif',
+        wenkai: '"LXGW WenKai GB Screen", "LXGW WenKai", "KaiTi", "Noto Serif SC", serif',
+        sans: '"Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif',
+        zhuque: '"Zhuque Fangsong", "FangSong", "STFangsong", "Noto Serif SC", serif',
+        kai: '"LXGW WenKai GB Screen", "LXGW WenKai", "KaiTi", "STKaiti", "Kaiti SC", "Noto Serif SC", serif',
+        fangsong: '"Zhuque Fangsong", "FangSong", "STFangsong", "Noto Serif SC", serif',
+        yahei: '"Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif',
+        heiti: '"Noto Sans SC", "Source Han Sans SC", "SimHei", "Microsoft YaHei", sans-serif',
+        system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif'
+    });
+
+    function isValidWriterFont(value) {
+        return typeof value === 'string' && (Object.hasOwn(WRITER_BUILTIN_FONTS, value) || value.startsWith('user:'));
+    }
+
     function loadNativeEditorPrefs() {
         try {
             const saved = JSON.parse(window.localStorage.getItem(NATIVE_EDITOR_PREFS_STORAGE_KEY) || '{}') || {};
             nativeEditorState.editorPrefs = {
-                fontSize: saved.fontSize == null ? 24 : clampNumber(saved.fontSize, 15, 32, 24),
-                lineHeight: clampNumber(saved.lineHeight, 1.45, 2.2, nativeEditorState.editorPrefs.lineHeight),
-                textWidth: clampNumber(saved.textWidth, 620, 1040, nativeEditorState.editorPrefs.textWidth),
+                fontSize: saved.fontSize == null ? 24 : clampNumber(saved.fontSize, 14, 32, 24),
+                fontWeight: clampNumber(saved.fontWeight, 300, 700, 400),
+                letterSpacing: clampNumber(saved.letterSpacing, 0, 0.12, 0.025),
+                lineHeight: clampNumber(saved.lineHeight, 1.35, 2.2, nativeEditorState.editorPrefs.lineHeight),
+                textWidth: clampNumber(saved.textWidth, 620, 1240, nativeEditorState.editorPrefs.textWidth),
                 paragraphSpacing: clampNumber(saved.paragraphSpacing, 0, 1.5, nativeEditorState.editorPrefs.paragraphSpacing),
-                fontFamily: ['system', 'serif', 'yahei'].includes(saved.fontFamily) ? saved.fontFamily : 'serif',
+                fontFamily: isValidWriterFont(saved.fontFamily) ? saved.fontFamily : 'serif',
                 wordGoal: clampNumber(saved.wordGoal, 0, 999999, nativeEditorState.editorPrefs.wordGoal)
             };
         } catch (error) {
-            nativeEditorState.editorPrefs = { fontSize: 24, lineHeight: 1.9, textWidth: 760, paragraphSpacing: 0, fontFamily: 'serif', wordGoal: 0 };
+            nativeEditorState.editorPrefs = { fontSize: 24, fontWeight: 400, letterSpacing: 0.025, lineHeight: 1.9, textWidth: 760, paragraphSpacing: 0, fontFamily: 'serif', wordGoal: 0 };
         }
     }
 
@@ -88,27 +106,31 @@
 
     function editorFontStack() {
         const family = nativeEditorState.editorPrefs.fontFamily;
-        if (family === 'serif') {
-            return '"Noto Serif SC", "Source Han Serif SC", "SimSun", Georgia, serif';
+        if (typeof family === 'string' && family.startsWith('user:') && typeof window.readerFontResolution === 'function') {
+            const resolved = window.readerFontResolution(family);
+            if (resolved && !resolved.fallback && resolved.actual?.family) {
+                return `${JSON.stringify(resolved.actual.family)}, "Noto Serif SC", serif`;
+            }
         }
-        if (family === 'yahei') {
-            return '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif';
-        }
-        return '"Microsoft YaHei", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
+        return WRITER_BUILTIN_FONTS[family] || WRITER_BUILTIN_FONTS.serif;
     }
 
     function applyNativeEditorPrefs() {
         const elements = nativeEditorElements();
         const prefs = nativeEditorState.editorPrefs;
+        const fontWeight = clampNumber(prefs.fontWeight, 300, 700, 400);
+        const letterSpacing = clampNumber(prefs.letterSpacing, 0, 0.12, 0.025);
         if (elements.root) {
             elements.root.style.setProperty('--native-editor-font-size', `${prefs.fontSize}px`);
+            elements.root.style.setProperty('--native-editor-font-weight', String(fontWeight));
+            elements.root.style.setProperty('--native-editor-letter-spacing', `${letterSpacing.toFixed(3)}em`);
             elements.root.style.setProperty('--native-editor-line-height', String(prefs.lineHeight));
             elements.root.style.setProperty('--native-editor-text-width', `${prefs.textWidth}px`);
             elements.root.style.setProperty('--native-editor-paragraph-spacing', `${prefs.paragraphSpacing}em`);
             elements.root.style.setProperty('--native-editor-font-family', editorFontStack());
         }
         if (elements.editorFontSize) {
-            elements.editorFontSize.min = String(Math.min(18, prefs.fontSize));
+            elements.editorFontSize.min = String(Math.min(14, prefs.fontSize));
             elements.editorFontSize.value = String(prefs.fontSize);
         }
         if (elements.editorFontSizeValue) elements.editorFontSizeValue.textContent = String(prefs.fontSize);
@@ -833,7 +855,7 @@
             const response = await fetch('/api/save-project', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(snapshot)
+                body: JSON.stringify({ ...snapshot, versionReason: options.reason || 'manual' })
             });
             const result = await response.json().catch(() => ({}));
             if (nativeEditorState.snapshot !== snapshot) return false;
@@ -872,14 +894,14 @@
     async function ensureNativeProjectSaved(options = {}) {
         const snapshot = nativeEditorState.snapshot;
         if (!snapshot) return false;
-        const action = options.reason === 'switch-project' ? '打开其他作品' : options.reason === 'directive-stack' ? '保存项目指令' : '导出当前稿件';
-        if (nativeEditorState.generation && nativeEditorState.generation.inProgress) {
+        const action = options.reason === 'switch-project' ? '打开其他作品' : options.reason === 'directive-stack' ? '保存项目指令' : options.reason === 'version-restore' ? '恢复历史稿件' : '导出当前稿件';
+        if ((nativeEditorState.generation && nativeEditorState.generation.inProgress) || window.NativeRevisionBatches?.busy()) {
             setNativeSaveStatus(`请先停止生成，再${action}。`, 'warn');
             return false;
         }
         if (nativeEditorState.savePromise && !await nativeEditorState.savePromise) return false;
         while (nativeEditorState.snapshot === snapshot) {
-            if (nativeEditorState.generation && nativeEditorState.generation.inProgress) {
+            if ((nativeEditorState.generation && nativeEditorState.generation.inProgress) || window.NativeRevisionBatches?.busy()) {
                 setNativeSaveStatus(`请先停止生成，再${action}。`, 'warn');
                 return false;
             }
@@ -1279,7 +1301,7 @@
         const snapshot = nativeEditorState.snapshot;
         const query = nativeEditorState.searchQuery;
         if (!snapshot || !query) return;
-        if (nativeEditorState.generation && nativeEditorState.generation.inProgress) {
+        if ((nativeEditorState.generation && nativeEditorState.generation.inProgress) || window.NativeRevisionBatches?.busy()) {
             setNativeSaveStatus('请先停止生成，再替换正文。', 'warn');
             return;
         }

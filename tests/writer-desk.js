@@ -18,7 +18,8 @@ const { openNativePanel } = require('./helpers/native-panel');
             chapters: [{ id: 'c1', title: '第一章', order: 0 }],
             scenes: [
                 { id: 's1', chapterId: 'c1', title: '雨夜', summary: '等待来信。', content: '雨落在窗前。她收起了来信。', order: 0 },
-                { id: 's2', chapterId: 'c1', title: '天明', content: '第二场的正文。', order: 1 }
+                { id: 's2', chapterId: 'c1', title: '天明', content: '第二场的正文。', order: 1 },
+                { id: 's3', chapterId: 'c1', title: '空场景', content: '', order: 2 }
             ],
             compendium: [
                 { id: 'e1', title: '来信', type: 'item', summary: '一封来自故乡的信。', body: '正文中的细节更长。' },
@@ -36,6 +37,7 @@ const { openNativePanel } = require('./helpers/native-panel');
         await page.waitForFunction(() => document.querySelector('[data-native-project-title]').textContent.includes('书桌状态测试'));
         assert.strictEqual(await page.locator('[data-native-writer]').evaluate(el => el.classList.contains('is-literary-desk')), true, 'new profiles start in the literary desk');
         assert.strictEqual(await page.locator('[data-native-desk-layout]').count(), 0, 'the desk is the only writer interface');
+        assert.strictEqual(await page.locator('[data-native-generate]').textContent(), '续写下一段', 'continuation uses an explicit mode-specific action');
         assert.strictEqual(await page.locator('[data-native-writer]').evaluate(el => el.classList.contains('is-assistant-bottom')), false, 'retired bottom placement migrates to the fixed right column');
         const resizer = page.locator('[data-native-resize-assistant]');
         assert.strictEqual(await resizer.getAttribute('aria-orientation'), 'vertical');
@@ -63,9 +65,46 @@ const { openNativePanel } = require('./helpers/native-panel');
             if (tool !== 'overview') assert.strictEqual(await page.locator(`[data-native-panel="${tool}"]`).evaluate(el => !el.hidden), true, `tool ${tool} remains reachable`);
         }
         assert.deepStrictEqual(await page.locator('[data-native-scene-editor]').evaluate(el => ({ value: el.value, start: el.selectionStart, end: el.selectionEnd })), before, 'navigation retains manuscript and selection');
+        await page.locator('[data-native-rewrite-instruction]').fill('缩短对话。');
         await page.locator('[data-native-desk-mode="conceive"]').click();
-        assert.strictEqual(await page.locator('[data-native-gen-task="beat"]').evaluate(el => el.classList.contains('is-active')), true, 'conceive uses the real beat handler');
+        const conceive = page.locator('[data-native-conceive-input]');
+        assert.strictEqual(await conceive.isVisible(), true, 'conceive has its own input');
+        assert.strictEqual(await conceive.inputValue(), '', 'the writing draft never appears in conceive');
+        const idea = '给我几个与信有关的剧情走向。';
+        await conceive.fill(idea);
+        await page.locator('[data-native-desk-expand-prompt]').click();
+        const expanded = page.locator('[data-native-desk-prompt-editor]');
+        assert.strictEqual(await expanded.inputValue(), idea);
+        const multiline = idea + '\n其中一个走向让来信成为误导。';
+        await expanded.fill(multiline);
+        await page.keyboard.press('Escape');
+        assert.strictEqual(await conceive.inputValue(), multiline, 'closing the expanded editor keeps multiline edits');
+        assert.strictEqual(await page.locator('[data-native-desk-expand-prompt]').evaluate(el => el === document.activeElement), true);
+        await page.locator('[data-native-desk-mode="write"]').click();
         assert.strictEqual(await page.locator('[data-native-beat-input]').inputValue(), '保持含蓄的叙事。');
+        await page.locator('[data-native-desk-mode="revise"]').click();
+        assert.strictEqual(await page.locator('[data-native-rewrite-instruction]').inputValue(), '缩短对话。');
+        await page.locator('[data-native-desk-mode="conceive"]').click();
+        assert.strictEqual(await conceive.inputValue(), multiline);
+        await page.locator('[data-native-desk-tool]').selectOption('overview');
+        assert.strictEqual(await conceive.isVisible(), true, 'opening the scene overview keeps conceive selected');
+        await page.locator('[data-native-desk-tool]').selectOption('directions');
+        assert.strictEqual(await conceive.inputValue(), multiline);
+        assert.strictEqual(await page.locator('[data-native-conceive-host]').isVisible(), true);
+        await page.locator('[data-native-scene-id="s3"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value === '');
+        await conceive.fill('');
+        const generateDirections = page.locator('[data-native-conceive-generate]');
+        assert.strictEqual(await generateDirections.isDisabled(), true);
+        await page.locator('[data-native-scene-editor]').fill('空场景的第一句。');
+        assert.strictEqual(await generateDirections.isEnabled(), true, 'new prose enables directions without a prompt');
+        await page.locator('[data-native-scene-editor]').fill('');
+        assert.strictEqual(await generateDirections.isDisabled(), true);
+        await page.locator('[data-native-desk-tool]').selectOption('metadata');
+        await page.locator('[data-native-scene-summary]').fill('主角发现门敞开着。');
+        assert.strictEqual(await generateDirections.isEnabled(), true, 'a new summary is sufficient context');
+        await page.locator('[data-native-scene-id="s1"]').click();
+        await page.locator('[data-native-desk-mode="write"]').click();
         const nodeIdentity = await page.evaluate(() => {
             window.__deskEditor = document.querySelector('[data-native-scene-editor]');
             window.__deskGenerate = document.querySelector('[data-native-panel="generate"]');

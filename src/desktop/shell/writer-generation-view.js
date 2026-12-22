@@ -64,6 +64,8 @@
     function nativeReasoningDisplayText(generation, phase, thinkingActive) {
         let text = generation.reasoning || '';
         if (!text && phase === 'waiting' && generation.inProgress && thinkingActive) text = '等待模型返回思考过程…';
+        if (!text && phase === 'answer' && generation.inProgress) text = '接口尚未返回可显示的思考摘要，正文正在生成。';
+        if (!text && !generation.inProgress && (generation.text || generation.summaryCompleted || generation.interruptReason || generation.errorMessage)) text = '本次接口未返回可显示的思考摘要。';
         if (phase === 'cancelled') return `${text}\n\n—— 思考已中断：生成已取消 ——`;
         if (phase === 'failed') return `${text}\n\n—— 思考已中断：生成失败 ——`;
         if (phase === 'empty') return `${text}\n\n—— 思考已结束，但没有返回正文 ——`;
@@ -199,7 +201,8 @@
         const elements = nativeReasoningElements();
         const details = elements.reasoning;
         const pre = elements.reasoningText;
-        const showReasoning = !!generation.reasoning || (thinkingActive && generation.inProgress && !generation.text && !generation.summaryText);
+        const showReasoning = !!generation.reasoning || !!generation.text || !!generation.summaryCompleted
+            || (thinkingActive && generation.inProgress && !generation.text && !generation.summaryText);
         const newTask = !!(pre && (pre.__nativeReasoningGeneration !== generation || pre.__nativeReasoningVersion !== generation.reasoningRenderVersion));
         bindNativeReasoningControls();
         if (newTask && elements.feedback) elements.feedback.textContent = '';
@@ -210,7 +213,9 @@
             generation.reasoningExpanded = !!details.open;
             generation.reasoningUserCollapsed = !details.open;
         }
-        if (elements.reasoningSummary) elements.reasoningSummary.textContent = nativeReasoningSummaryLabel(phase, (generation.reasoning || '').length, generation.task);
+        if (elements.reasoningSummary) elements.reasoningSummary.textContent = !generation.reasoning && showReasoning && phase !== 'waiting'
+            ? (generation.inProgress ? '思考摘要 · 暂未返回' : '思考摘要 · 未返回')
+            : nativeReasoningSummaryLabel(phase, (generation.reasoning || '').length, generation.task);
         if (elements.copy) elements.copy.disabled = !generation.reasoning;
         if (elements.latest) elements.latest.disabled = !generation.reasoning;
         if (pre) {
@@ -319,7 +324,7 @@
             autosizeNativeBeatInput();
         }
         const isBeat = generation.genTask === 'beat';
-        const canGenerate = !!scene && !generation.inProgress && (isBeat ? !!generation.beat.trim() : true);
+        const canGenerate = !!scene && !generation.inProgress && !window.NativeRevisionBatches?.busy() && (isBeat ? !!generation.beat.trim() : true);
         const isSummary = generation.genTask === 'summary';
         const previewDisabled = !scene || generation.inProgress || isSummary || (isBeat && !generation.beat.trim());
         (elements.previewPrompts && elements.previewPrompts.length ? elements.previewPrompts : (elements.previewPrompt ? [elements.previewPrompt] : [])).forEach((button) => {
@@ -415,11 +420,11 @@
         if (reasoningElements.confirmActions) reasoningElements.confirmActions.hidden = !!generation.inProgress;
         if (elements.acceptGeneration) {
             elements.acceptGeneration.hidden = isSummaryTask;
-            elements.acceptGeneration.disabled = !generation.text || generation.inProgress || generation.pendingEditorChanged;
+            elements.acceptGeneration.disabled = !generation.text || generation.inProgress || generation.pendingEditorChanged || !!window.NativeRevisionBatches?.busy();
         }
         if (elements.retryGeneration) {
             const needsBeat = generation.genTask === 'beat';
-            elements.retryGeneration.disabled = generation.inProgress
+            elements.retryGeneration.disabled = generation.inProgress || !!window.NativeRevisionBatches?.busy()
                 || (needsBeat && !generation.beat.trim() && !generation.continuationRequest && !generation.selectionRequest);
         }
         if (elements.discardGeneration) {
@@ -496,7 +501,9 @@
                     'fiction-prose': '正文扩写',
                     'summary': '场景摘要',
                     'continue': '续写',
-                    'beat': '节拍生成'
+                    'beat': '节拍生成',
+                    'rewrite': '修订',
+                    'regenerate-selection': '大段重写'
                 };
                 records.forEach((record) => {
                     const item = document.createElement('div');
@@ -527,6 +534,7 @@
                     const reuse = document.createElement('button');
                     reuse.type = 'button';
                     reuse.textContent = '复用提示';
+                    reuse.hidden = !!record.revisionBatch;
                     reuse.disabled = generation.inProgress || !!generation.pendingSceneId
                         || (!!generation.text && isPreviewTask);
                     reuse.setAttribute('data-native-history-reuse', '');
@@ -545,13 +553,14 @@
                     copy.addEventListener('click', () => copyNativeHistoryRecord(record));
                     const retry = document.createElement('button');
                     retry.type = 'button';
-                    retry.textContent = '按此要求生成';
+                    const revisionLetter = ['A', 'B', 'C', 'D'][record.revisionBatch?.candidateIndex] || 'A';
+                    retry.textContent = record.revisionBatch ? '重新生成修订稿 ' + revisionLetter : '按此要求生成';
                     retry.setAttribute('data-native-history-retry', '');
                     retry.disabled = !scene || generation.inProgress;
                     retry.addEventListener('click', () => retryNativeHistoryRecord(record));
                     const insert = document.createElement('button');
                     insert.type = 'button';
-                    insert.textContent = '查看候选';
+                    insert.textContent = record.revisionBatch ? '查看修订稿 ' + revisionLetter : '查看候选';
                     insert.setAttribute('data-native-history-insert', '');
                     insert.disabled = !scene || !record.resultText || generation.inProgress;
                     insert.addEventListener('click', () => insertNativeHistoryRecord(record));

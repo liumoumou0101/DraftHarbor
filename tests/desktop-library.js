@@ -897,7 +897,7 @@ async function submitNativeName(page, value) {
         console.log('Desktop project library test passed.');
     } finally {
         if (browser) await browser.close();
-        if (servers) servers.close();
+        if (servers) await servers.close();
         await fs.rm(dataRoot, { recursive: true, force: true });
     }
 })().catch((error) => {

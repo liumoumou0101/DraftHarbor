@@ -15,6 +15,9 @@
     }
 
     function capturedSelectionTarget() {
+        const revisionTarget = window.NativeRevisionBatches?.target();
+        const writer = document.querySelector('[data-native-writer]');
+        if (revisionTarget && writer?.dataset.deskMode === 'revise') return revisionTarget;
         const generation = nativeEditorState.generation || {};
         return generation.task === 'rewrite' || generation.task === 'regenerate-selection'
             ? generation.selectionTarget : null;
@@ -151,6 +154,11 @@
         Object.assign(ui, { context, status, excerpt, locateButton, reselectButton });
     }
 
+    function isRevisionModeActive() {
+        const writer = document.querySelector('[data-native-writer]');
+        return !writer || !writer.dataset || !writer.dataset.deskMode || writer.dataset.deskMode === 'revise';
+    }
+
     function sync() {
         if (!ui) return null;
         buildContext(document.querySelector('[data-native-desk-range-host]'));
@@ -158,7 +166,8 @@
         if (previousTarget && !captured) suppressedSelection = currentSelectionStamp(ui.editor);
         previousTarget = captured;
         const result = resolveRange();
-        const range = result.range;
+        const showRevisionUi = isRevisionModeActive();
+        const range = showRevisionUi ? result.range : null;
         ui.layer.hidden = !range;
         if (range) {
             setText(ui.before, ui.editor.value.slice(0, range.start));
@@ -169,15 +178,15 @@
             syncScroll();
         }
         if (ui.context) {
-            ui.context.hidden = !result.target;
-            if (result.target) {
+            ui.context.hidden = !showRevisionUi || !result.target;
+            if (showRevisionUi && result.target) {
                 const generation = nativeEditorState.generation || {};
                 setText(ui.excerpt, result.text);
                 setText(ui.status, range
                     ? `${result.captured ? '本次改稿原文' : '已选原文'} · ${range.end - range.start} 字符`
                     : '原文已变化，请重新选段');
                 ui.locateButton.disabled = !range;
-                ui.reselectButton.disabled = !!(composing || generation.inProgress || generation.text || generation.pendingSceneId);
+                ui.reselectButton.disabled = !!(composing || generation.inProgress || generation.text || generation.pendingSceneId || window.NativeRevisionBatches?.target());
                 ui.reselectButton.title = ui.reselectButton.disabled ? '请先采纳或放弃当前候选，再重新选段' : '';
             }
         }
@@ -187,7 +196,7 @@
     function onSelection(event) {
         if (!ui || composing) return;
         const generation = nativeEditorState.generation || {};
-        if (generation.inProgress || generation.text || generation.pendingSceneId) { sync(); return; }
+        if (generation.inProgress || generation.text || generation.pendingSceneId || window.NativeRevisionBatches?.target()) { sync(); return; }
         const stamp = currentSelectionStamp(ui.editor);
         const blocked = suppressedSelection || invalidatedSelection;
         if (stamp.end > stamp.start && (!blocked || event.type === 'mouseup'

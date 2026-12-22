@@ -71,6 +71,69 @@ async function runSequence(sequence, overrides) {
 async function test(label, fn) { await fn(); passed += 1; console.log(`PASS ${label}`); }
 
 (async () => {
+  await test('summary identity freezes the effective companion profile model instead of the default writing model', async () => {
+    const f = fixture([finish()], { settingsService: { readSettings: async () => ({
+      ...clone(settings),
+      providerProfiles: [{ id: 'companion-profile', name: '搭档专用', provider: 'custom', model: 'actual-companion-model', endpoint: 'https://fixture.invalid/v1/chat/completions', apiKey: 'profile-secret-key' }],
+      companionGeneration: { providerProfileId: 'companion-profile' }
+    }) } });
+    const initial = await f.service.start('test-library', basePayload);
+    const run = await completed(f.service, initial.run.id);
+    assert.strictEqual(initial.run.reasoningSummary.model, 'actual-companion-model');
+    assert.strictEqual(run.reasoningSummary.provider, 'custom');
+    assert.strictEqual(run.reasoningSummary.model, 'actual-companion-model');
+    assert.ok(!JSON.stringify(run).includes('profile-secret-key'));
+  });
+  await test('model summaries stay separate from answers, tools and later prompts and are visible while running', async () => {
+    const gate = deferred(); const entered = deferred();
+    const f = fixture([async (_prompt, emit) => {
+      emit('先核对人物动机。', { type: 'reasoning', thoughtSignature: 'opaque-signature', apiKey: 'metadata-secret' });
+      entered.resolve(); await gate.promise;
+      emit(JSON.stringify(sceneRead()), { type: 'content' });
+    }, (_prompt, emit) => {
+      emit('再比较情节代价。', { type: 'reasoning' });
+      emit(JSON.stringify(finish('建议保留钥匙线索。')), { type: 'content' });
+    }]);
+    const initial = await f.service.start('test-library', basePayload); await entered.promise;
+    const running = f.service.getRun('test-library', initial.run.id).run;
+    gate.resolve();
+    const run = await completed(f.service, initial.run.id);
+    assert.strictEqual(running.reasoningSummary?.text, '先核对人物动机。');
+    assert.strictEqual(running.reasoningSummary.status, 'streaming');
+    assert.strictEqual(running.answer, '');
+    assert.strictEqual(run.reasoningSummary.text, '先核对人物动机。\n\n再比较情节代价。');
+    assert.strictEqual(run.reasoningSummary.status, 'completed');
+    assert.strictEqual(run.answer, '建议保留钥匙线索。');
+    assert.ok(!JSON.stringify(f.data.prompts).includes('先核对人物动机。'));
+    assert.ok(!JSON.stringify(run).includes('opaque-signature'));
+    assert.ok(!JSON.stringify(run).includes('metadata-secret'));
+  });
+  await test('failed and cancelled summaries retain received text and reject late provider chunks', async () => {
+    const failed = await runSequence([(_prompt, emit) => { emit('已检查冲突。', { type: 'reasoning' }); throw new Error('offline failure'); }]);
+    assert.strictEqual(failed.run.reasoningSummary?.text, '已检查冲突。');
+    assert.strictEqual(failed.run.reasoningSummary.status, 'failed');
+    const entered = deferred(); const gate = deferred();
+    const f = fixture([async (_prompt, emit) => { emit('已有部分摘要。', { type: 'reasoning' }); entered.resolve(); await gate.promise; emit('迟到摘要', { type: 'reasoning' }); }]);
+    const initial = await f.service.start('test-library', basePayload); await entered.promise;
+    const cancelled = f.service.cancel('test-library', initial.run.id).run;
+    assert.strictEqual(cancelled.reasoningSummary.text, '已有部分摘要。');
+    assert.strictEqual(cancelled.reasoningSummary.status, 'cancelled');
+    gate.resolve(); await wait(10);
+    assert.strictEqual(f.service.getRun('test-library', initial.run.id).run.reasoningSummary.text, '已有部分摘要。');
+  });
+  await test('summary text is bounded, credential-safe and explicit when the provider returns none', async () => {
+    const f = await runSequence([(_prompt, emit) => {
+      emit('test-secret-', { type: 'reasoning' }); emit('key', { type: 'reasoning' });
+      emit('文'.repeat(100005), { type: 'reasoning' });
+      emit(JSON.stringify(finish('正文答复')), { type: 'content' });
+    }], { limits: { maxOutputChars: 200000 } });
+    assert.ok(f.run.reasoningSummary?.text.length <= 100000);
+    assert.strictEqual(f.run.reasoningSummary.truncated, true);
+    assert.match(f.run.reasoningSummary.text, /已截断/);
+    assert.ok(!f.run.reasoningSummary.text.includes('test-secret-key'));
+    const empty = await runSequence([finish()]);
+    assert.deepStrictEqual(empty.run.reasoningSummary, { text: '', status: 'not-returned', truncated: false, provider: 'openai', model: 'offline-test-model' });
+  });
   await test('current runtime model works with compendium agent disabled; full answer/history remain isolated', async () => {
     const f = fixture([call('project_outline'), call('search_scenes', { query: '钥匙' }), sceneRead(), sceneStage(), finish('《相遇》的摘要应突出钥匙这一线索。')]);
     const initial = await f.service.start('test-library', basePayload);

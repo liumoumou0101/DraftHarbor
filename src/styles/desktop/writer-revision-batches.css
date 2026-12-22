@@ -1,0 +1,266 @@
+#desktop-root .desktop-native-writer.is-literary-desk {
+    .writer-revision-batch-count {
+        position: absolute;
+        top: 10px;
+        right: calc(var(--desk-dock-inset, 28px) + 172px);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--desk-muted);
+        font-size: 12px;
+    }
+    .writer-revision-batch-count select {
+        min-height: 30px;
+        padding: 3px 6px;
+        color: var(--desk-ink);
+        background: var(--desk-surface);
+        border: 1px solid var(--desk-line);
+        border-radius: 5px;
+    }
+    .writer-revision-batch-host {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        gap: 10px;
+        padding: 18px 20px;
+        overflow: hidden;
+    }
+    @media (min-width: 1800px) {
+        .writer-revision-batch-host { padding: 24px 26px; gap: 12px; }
+        .writer-revision-batch-status, .writer-revision-batch-tabs button { font-size: 14px; }
+        .writer-revision-batch-navigation button, [data-native-revision-batch-group-label] { font-size: 13px; }
+        .writer-revision-batch-count { font-size: 13px; }
+    }
+    .writer-desk-sidebar-toolbar select { flex: 1 1 0; }
+    .writer-revision-batch-close {
+        flex: 0 0 auto;
+        min-height: 44px;
+        padding: 6px;
+        color: var(--desk-accent);
+        font-size: 15px;
+    }
+    .writer-revision-batch-heading h2 {
+        margin: 0 0 4px;
+        color: var(--desk-ink);
+        font-family: var(--desk-serif);
+        font-size: 22px;
+        font-weight: 500;
+    }
+    [data-native-revision-batch-group-label] {
+        color: var(--desk-muted);
+        font-size: 12px;
+    }
+    .writer-revision-batch-navigation {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .writer-revision-batch-navigation:not(:has(button:enabled)) { display: none; }
+    .writer-revision-batch-navigation button {
+        min-height: 32px;
+        padding: 5px 8px;
+        font-size: 12px;
+    }
+    .writer-revision-batch-status {
+        flex: 0 0 auto;
+        margin: 0;
+        color: var(--desk-muted);
+        font-size: 13px;
+        line-height: 1.6;
+        overflow-wrap: anywhere;
+    }
+    .writer-revision-batch-tabs {
+        display: flex;
+        flex: 0 0 auto;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .writer-revision-batch-tabs button {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 44px;
+        padding: 5px 4px;
+        border: 1px solid var(--desk-line);
+        border-radius: 5px;
+        background: var(--desk-surface);
+        color: var(--desk-ink);
+        font-size: 13px;
+        text-align: center;
+        white-space: pre-line;
+    }
+    .writer-revision-batch-tabs button[aria-pressed="true"] {
+        border-color: var(--desk-accent);
+        background: var(--desk-accent-soft);
+        color: var(--desk-ink);
+    }
+    .writer-revision-batch-prose {
+        flex: 1 1 auto;
+        min-height: 80px;
+        margin: 0;
+        padding-right: 5px;
+        color: var(--desk-ink);
+        font-family: var(--native-editor-font-family, var(--desk-serif));
+        font-size: clamp(15px, calc(var(--native-editor-font-size, 24px) * 0.84), 24px);
+        font-weight: var(--native-editor-font-weight, 400);
+        line-height: var(--native-editor-line-height, 1.9);
+        letter-spacing: var(--native-editor-letter-spacing, .025em);
+        white-space: pre-wrap;
+        overflow: auto;
+        overflow-wrap: anywhere;
+        scrollbar-gutter: stable;
+    }
+    .writer-revision-batch-reasoning {
+        flex: 0 1 auto;
+        max-height: 30%;
+        margin: 0;
+        color: var(--desk-muted);
+        overflow: auto;
+        font-size: 13px;
+    }
+    .writer-revision-batch-reasoning pre {
+        margin: 8px 0 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font: inherit;
+        line-height: 1.6;
+    }
+    .writer-revision-batch-actions {
+        display: grid;
+        flex: 0 0 auto;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 6px;
+        padding-top: 10px;
+        border-top: 1px solid var(--desk-line);
+    }
+    .writer-revision-batch-actions button {
+        min-height: 44px;
+        min-width: 0;
+        padding: 8px;
+        font-size: 15px;
+        line-height: 1.4;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .writer-revision-batch-wide { grid-column: 1 / -1; }
+    .writer-revision-batch-compare-dialog {
+        width: min(1100px, calc(100vw - 40px));
+        max-width: none;
+        height: min(820px, calc(100vh - 48px));
+        max-height: calc(100vh - 48px);
+        padding: 24px;
+        border: 1px solid var(--desk-line);
+        border-radius: 12px;
+        color: var(--desk-ink);
+        background: var(--desk-surface);
+        box-shadow: 0 24px 80px #11111130;
+    }
+    .writer-revision-batch-compare-dialog[open] {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+    .writer-revision-batch-compare-dialog::backdrop {
+        background: #1a231c70;
+        backdrop-filter: blur(3px);
+    }
+    .writer-revision-batch-compare-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+    }
+    .writer-revision-batch-compare-heading h2 {
+        margin: 0;
+        font-family: var(--desk-serif);
+        font-size: 23px;
+        font-weight: 500;
+    }
+    .writer-revision-batch-compare-heading button {
+        flex: 0 0 auto;
+        min-height: 44px;
+    }
+    .writer-revision-batch-compare-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 24px;
+    }
+    .writer-revision-batch-compare-diff-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        color: var(--desk-ink);
+        cursor: pointer;
+    }
+    .writer-revision-batch-compare-diff-toggle input {
+        accent-color: var(--desk-accent);
+    }
+    .writer-revision-batch-compare-stats {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--desk-muted);
+    }
+    .writer-diff-del {
+        background: color-mix(in srgb, #c84b31 18%, transparent);
+        color: var(--desk-ink);
+        text-decoration: line-through;
+        text-decoration-color: color-mix(in srgb, #c84b31 70%, transparent);
+        border-radius: 3px;
+        padding: 0 2px;
+    }
+    .writer-diff-add {
+        background: color-mix(in srgb, #2e7d4f 18%, transparent);
+        color: var(--desk-ink);
+        text-decoration: none;
+        border-bottom: 1px solid color-mix(in srgb, #2e7d4f 65%, transparent);
+        border-radius: 3px;
+        padding: 0 2px;
+    }
+    .writer-revision-batch-compare-picker {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+    }
+    .writer-revision-batch-compare-picker select {
+        max-width: 100%;
+        min-height: 36px;
+        padding: 6px 10px;
+        color: var(--desk-ink);
+        background: var(--desk-paper);
+        border: 1px solid var(--desk-line);
+        border-radius: 5px;
+    }
+    .writer-revision-batch-compare-columns {
+        display: grid;
+        flex: 1 1 auto;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 24px;
+        min-height: 0;
+    }
+    .writer-revision-batch-compare-columns section {
+        display: flex;
+        min-width: 0;
+        min-height: 0;
+    }
+    .writer-revision-batch-compare-columns section + section {
+        padding-left: 24px;
+        border-left: 1px solid var(--desk-line);
+    }
+    [data-native-revision-batch-host][hidden],
+    [data-native-revision-batch-count-control][hidden] { display: none !important; }
+}
+@media (max-width: 700px) {
+    #desktop-root .desktop-native-writer.is-literary-desk {
+        .writer-revision-batch-compare-dialog { padding: 18px; }
+        .writer-revision-batch-compare-columns { grid-template-columns: minmax(0, 1fr); }
+        .writer-revision-batch-compare-columns section + section {
+            padding: 16px 0 0;
+            border-left: 0;
+            border-top: 1px solid var(--desk-line);
+        }
+    }
+}

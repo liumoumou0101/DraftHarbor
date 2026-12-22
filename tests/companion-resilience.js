@@ -25,7 +25,7 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
     try {
         await page.goto(fixture.servers.appUrl);
         await page.locator('[data-view-target="bookshelf"]').first().click();
-        await page.getByText('雾港来信', { exact: true }).first().dblclick();
+        await page.locator('[data-view-panel="bookshelf"] .desktop-project-card[data-project-id="agent-demo"]').click();
         await page.waitForFunction(() => nativeEditorState.snapshot?.project.id === 'agent-demo');
         await page.locator('[data-view-target="workshop"]').click();
         await page.waitForFunction(() => !!window.WorkshopUI.session());
@@ -71,7 +71,7 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
         await send('另一轮检查，稍后返回。');
         const switchStart = await switchHold.arrived.promise;
         await page.locator('[data-view-target="bookshelf"]').click();
-        await page.getByText('北岭雪途', { exact: true }).first().dblclick();
+        await page.locator('[data-view-panel="bookshelf"] .desktop-project-card[data-project-id="agent-other"]').click();
         await page.waitForFunction(() => nativeEditorState.snapshot?.project.id === 'agent-other');
         const persistedCancellation = page.waitForResponse(response => {
             if (!response.url().endsWith('/api/workshop-sessions') || response.request().method() !== 'POST') return false;

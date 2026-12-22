@@ -13,7 +13,7 @@
     const LAYOUT_MODES = Object.freeze(['flow', 'single-page', 'double-page', 'illustrated', 'auto']);
     const PAGE_TRANSITIONS = Object.freeze(['fade', 'slide', 'cover', 'curl', 'none']);
     const THEME_IDS = Object.freeze(['paper', 'lamp', 'ink', 'oled', 'white', 'warm', 'eye', 'dark', 'sepia']);
-    const FONT_FAMILY_IDS = Object.freeze(['system', 'serif', 'sans-serif', 'kai']);
+    const FONT_FAMILY_IDS = Object.freeze(['system', 'serif', 'sans-serif', 'kai', 'fangsong']);
     const TEXT_ALIGNMENTS = Object.freeze(['start', 'justify']);
     const APPEARANCE_PROFILE_IDS = Object.freeze(['default', 'paper', 'focus', 'custom']);
     const BOOKMARK_COLORS = Object.freeze(['yellow', 'blue', 'green', 'pink', 'gray']);
@@ -290,7 +290,8 @@
             system: 'builtin:default',
             serif: 'builtin:serif',
             'sans-serif': 'builtin:sans',
-            kai: 'builtin:kai'
+            kai: 'builtin:kai',
+            fangsong: 'builtin:fangsong'
         }[fontFamilyId] || 'builtin:default');
         if (!/^[a-z0-9][a-z0-9:._-]{1,119}$/i.test(fontId)) throw new Error('reader fontId is invalid');
         const appearanceProfileId = input.appearanceProfileId === undefined

@@ -25,4 +25,8 @@
 .desktop-workshop-agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .desktop-workshop-agent-actions span { font-size: 12px; color: var(--desktop-muted); }
 .desktop-workshop-agent-error { color: var(--desktop-danger); font-size: 13px; white-space: pre-wrap; }
+.desktop-workshop-reasoning { margin: 12px 0; min-width: 0; border: 1px solid var(--desktop-line); border-radius: 8px; padding: 10px; }
+.desktop-workshop-reasoning summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.desktop-workshop-reasoning p { color: var(--desktop-muted); font-size: 12px; line-height: 1.6; }
+.desktop-workshop-reasoning pre { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.8; }
 @media (max-width: 900px) { .desktop-workshop-agent-compare { grid-template-columns: minmax(0, 1fr); } .desktop-workshop-chat-header { align-items: flex-start; flex-wrap: wrap; } }

@@ -99,6 +99,39 @@ test('remote Qwen catalog additions are Messages callable', () => {
   assert.equal(Catalog.isOpencodeGatewayCallable(entry), true);
 });
 
+test('Go Gemini is selectable before a catalog refresh and stays unavailable when offline', () => {
+  const model = 'gemini-4-argon';
+  const builtin = Catalog.getProviderModelEntry('opencode-go', model);
+  assert.ok(builtin, 'the current Go Gemini must be in the fallback catalog');
+  assert.equal(Catalog.isModelSelectable(builtin), true);
+  assert.equal(Catalog.isOpencodeGatewayCallable(builtin), true);
+  assert.doesNotMatch(Catalog.modelOptionLabel(builtin), /协议待适配/);
+  const offline = Catalog.mergeZenCatalog(Catalog.getBuiltinProviderModels('opencode-go'), []).models.find(entry => entry.id === model);
+  assert.equal(Catalog.isModelSelectable(offline), false);
+  assert.equal(Catalog.isOpencodeGatewayCallable(offline), false);
+});
+
+test('OpenCode uses native Gemini for builtin and newly listed Gemini models', () => {
+  for (const provider of ['opencode-go', 'opencode-zen']) {
+    const catalog = Catalog.mergeZenCatalog(Catalog.getBuiltinProviderModels(provider), ['gemini-4-argon', 'gemini-future-test', 'gemini-3-pro', 'gemini-3.7-flash']);
+    for (const entry of catalog.models.filter(item => item.id.startsWith('gemini-'))) {
+      assert.equal(entry.transport, 'google-generative', `${provider}/${entry.id}`);
+      assert.equal(entry.compatibility, 'supported', entry.id);
+      assert.equal(Catalog.isModelSelectable(entry), true, entry.id);
+      assert.equal(Catalog.isOpencodeGatewayCallable(entry), true, entry.id);
+      const request = Catalog.buildLiveTestRequest({ provider, model: entry.id, apiKey: 'fixture-key', catalog });
+      assert.equal(request.endpoint, `https://opencode.ai/inference/${provider === 'opencode-go' ? 'go/' : ''}google/v1beta/models/${entry.id}:generateContent`);
+      assert.equal(request.headers.Authorization, 'Bearer fixture-key');
+      assert.equal(request.headers['x-api-key'], undefined);
+      assert.equal(JSON.parse(request.body).model, undefined);
+      assert.deepEqual(JSON.parse(request.body).contents, [{ role: 'user', parts: [{ text: 'ping' }] }]);
+    }
+  }
+  assert.equal(Catalog.inferTransportFromModelId('gemini-4-argon'), 'google-generative', 'vendor inference must remain independent of gateway translation');
+  assert.equal(Catalog.getModelTransport('google', 'gemini-4-argon'), 'chat-completions');
+  assert.match(Catalog.resolveProviderEndpoint('google', '', { model: 'gemini-4-argon' }), /^https:\/\/generativelanguage\.googleapis\.com\//);
+});
+
 test('all 37 audited Go IDs preserve their model identity and expected request protocol', () => {
   const groups = [
     [['minimax-m3'], 'anthropic-messages', { thinking: { type: 'disabled' } }, { thinking: { type: 'adaptive' } }],

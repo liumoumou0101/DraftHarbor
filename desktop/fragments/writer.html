@@ -32,6 +32,10 @@
                                     <button class="desktop-primary-action desktop-native-toolbar-button" type="button" data-native-save-scene title="保存当前场景">
                                         <span class="desktop-native-tool-label">保存</span>
                                     </button>
+                                    <button class="desktop-secondary-action desktop-native-toolbar-button" type="button" data-native-format-manuscript title="按当前排版规则整理正文或选区（规则可在 Aa·外观 中调整）">
+                                        <span class="desktop-native-tool-label">排版</span>
+                                    </button>
+                                    <button class="desktop-secondary-action desktop-native-toolbar-button" type="button" data-open-manuscript-versions title="查看与恢复当前场景或整部小说的旧稿">版本历史</button>
                                     <div class="desktop-native-more-wrap">
                                         <button class="desktop-secondary-action desktop-native-toolbar-button" type="button" data-native-more-tools aria-haspopup="true" aria-expanded="false" title="更多写作工具">
                                             <span class="desktop-native-tool-mark" aria-hidden="true">⋯</span>
@@ -88,10 +92,12 @@
                         </div>
                         <div class="writer-desk-modes" role="group" aria-label="写作模式" data-native-desk-modes>
                             <button type="button" data-native-desk-mode="write" aria-controls="writer-panel-generate" aria-pressed="true">写作</button>
-                            <button type="button" data-native-desk-mode="conceive" aria-controls="writer-panel-generate" aria-pressed="false">构思</button>
+                            <button type="button" data-native-desk-mode="conceive" aria-controls="writer-panel-conceive" aria-pressed="false">构思</button>
                             <button type="button" data-native-desk-mode="revise" aria-controls="writer-panel-rewrite" aria-pressed="false">修订</button>
                         </div>
                         <div class="writer-desk-toolbar-actions">
+                            <button type="button" data-native-desk-toggle-outline title="显示或隐藏左侧目录">目录</button>
+                            <button type="button" data-native-desk-toggle-assistant title="显示或隐藏右侧手边栏">侧栏</button>
                             <button type="button" data-native-desk-focus-exit hidden>退出专注</button>
                             <button type="button" data-native-desk-appearance-toggle aria-haspopup="dialog">Aa · 外观</button>
                         </div>
@@ -142,17 +148,17 @@
                                 <p class="desktop-native-typography-format-hint">整理段首缩进、标点和多余空行。有选区则只处理选区。</p>
                                 <label>
                                     字号
-                                    <input type="range" data-native-editor-font-size min="18" max="32" step="1">
+                                    <input type="range" data-native-editor-font-size min="14" max="32" step="1">
                                     <span data-native-editor-font-size-value>24</span>
                                 </label>
                                 <label>
                                     行距
-                                    <input type="range" data-native-editor-line-height min="1.45" max="2.2" step="0.05">
+                                    <input type="range" data-native-editor-line-height min="1.35" max="2.2" step="0.05">
                                     <span data-native-editor-line-height-value>1.90</span>
                                 </label>
                                 <label>
                                     宽度
-                                    <input type="range" data-native-editor-text-width min="620" max="1040" step="20">
+                                    <input type="range" data-native-editor-text-width min="620" max="1240" step="20">
                                     <span data-native-editor-text-width-value>760</span>
                                 </label>
                                 <label>
@@ -163,9 +169,12 @@
                                 <label>
                                     字体
                                     <select data-native-editor-font-family>
-                                        <option value="system">系统默认</option>
-                                        <option value="serif">宋体/衬线</option>
+                                        <option value="serif">思源宋体（内置）</option>
+                                        <option value="wenkai">霞鹜文楷 · 屏幕版（内置）</option>
+                                        <option value="sans">思源黑体 · 可变（内置）</option>
+                                        <option value="zhuque">朱雀仿宋（内置）</option>
                                         <option value="yahei">微软雅黑</option>
+                                        <option value="system">系统默认</option>
                                     </select>
                                 </label>
                                 <label>
@@ -216,6 +225,16 @@
                                 <span data-native-paper-stats>0 字</span>
                                 <span data-native-paper-position>未选择场景</span>
                                 <span data-native-paper-status>未保存</span>
+                                <div class="writer-desk-jump-actions">
+                                    <button type="button" data-native-desk-page-prev title="翻到上一屏（PageUp / Alt+↑）">‹ 上一屏</button>
+                                    <label class="writer-desk-scroll-progress" title="拖动快速跳转到当前场景任意位置">
+                                        <input type="range" min="0" max="1000" step="1" value="0" data-native-desk-scroll-slider aria-label="场景阅读进度">
+                                        <span data-native-desk-page-indicator>1 / 1 屏</span>
+                                    </label>
+                                    <button type="button" data-native-desk-page-next title="翻到下一屏（PageDown / Alt+↓）">下一屏 ›</button>
+                                    <button type="button" data-native-desk-jump-top title="回到场景顶部">↑ 顶部</button>
+                                    <button type="button" data-native-desk-jump-bottom title="跳到场景末尾">↓ 文末</button>
+                                </div>
                                 <button type="button" data-native-desk-undo-acceptance disabled title="采纳候选后，可撤销本次采纳">撤销本次采纳</button>
                             </div>
                         </div>
@@ -223,8 +242,18 @@
                             <div class="writer-desk-dock-heading">
                                 <span class="writer-desk-dock-mark" aria-hidden="true">✦</span>
                                 <strong data-native-desk-dock-title>把故事往前写</strong>
-                                <span data-native-desk-dock-hint>从这一刻，写下下一段。</span>
+                                <button class="writer-desk-expand-prompt" type="button" data-native-desk-expand-prompt aria-haspopup="dialog" aria-controls="writer-desk-prompt-dialog">展开编辑</button>
+                                <button class="writer-desk-dock-toggle" type="button" data-native-desk-dock-toggle aria-expanded="true" title="收起或展开底部写作面板">收起写作栏</button>
                             </div>
+                            <label class="writer-revision-batch-count" data-native-revision-batch-count-control hidden>
+                                <span>修订稿数</span>
+                                <select data-native-revision-batch-count aria-label="一次生成的修订稿数量">
+                                    <option value="1">1 份</option>
+                                    <option value="2">2 份</option>
+                                    <option value="3" selected>3 份</option>
+                                    <option value="4">4 份</option>
+                                </select>
+                            </label>
                             <div data-native-desk-range-host>
                             </div>
                             <section class="desktop-native-assistant-panel is-active" role="region" id="writer-panel-generate" aria-label="写作要求" data-native-panel="generate">
@@ -285,14 +314,6 @@
                                                     <input type="checkbox" data-native-thinking-toggle>
                                                     <span>深度思考</span>
                                                 </label>
-                                                <label class="desktop-native-length-hint">
-                                                    <span>篇幅</span>
-                                                    <select data-native-length-hint aria-label="本拍篇幅">
-                                                        <option value="brief">写紧一点</option>
-                                                        <option value="natural" selected>按拍写完</option>
-                                                        <option value="expanded">稍展开</option>
-                                                    </select>
-                                                </label>
                                                 <button class="desktop-secondary-action" type="button" data-native-open-writer-settings>设置</button>
                                                 <button class="desktop-secondary-action" type="button" data-native-preview-prompt>预览提示词</button>
                                             </div>
@@ -303,11 +324,34 @@
                                         <div class="writer-desk-composer-bottom">
                                             <div class="desktop-native-composer-settings">
                                                 <button class="desktop-native-composer-model" type="button" data-native-composer-model data-native-open-writer-settings title="打开写作设置">未选择模型</button>
+                                                <label class="desktop-native-length-hint writer-desk-inline-length">
+                                                    <span>篇幅</span>
+                                                    <select data-native-length-hint aria-label="本拍篇幅">
+                                                        <option value="brief">写紧一点</option>
+                                                        <option value="natural" selected>按拍写完</option>
+                                                        <option value="expanded">稍展开</option>
+                                                    </select>
+                                                </label>
                                                 <button class="desktop-native-rule-status" type="button" data-native-style-guard title="编辑项目与全局避用规则"><span data-style-guard-count>避用规则</span></button>
                                             </div>
                                             <div class="desktop-native-composer-footer desktop-native-generation-actions">
-                                                <button class="desktop-primary-action" type="button" data-native-generate>生成候选</button><button class="desktop-secondary-action" type="button" data-native-cancel-generation hidden>取消</button>
+                                                <button class="desktop-primary-action" type="button" data-native-generate>续写下一段</button><button class="desktop-secondary-action" type="button" data-native-cancel-generation hidden>取消</button>
                                             </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                            <section class="desktop-native-assistant-panel" role="region" id="writer-panel-conceive" aria-label="构思要求" data-native-panel="conceive" hidden>
+                                <div class="desktop-native-composer">
+                                    <textarea data-native-conceive-input rows="2" aria-label="构思要求" placeholder="输入一句粗略想法，扩写成多份详细写作提示词；留空则按当前场景生成。"></textarea>
+                                    <div class="writer-desk-composer-bottom">
+                                        <div class="desktop-native-composer-settings">
+                                            <button class="desktop-native-composer-model" type="button" data-native-composer-model data-native-open-writer-settings title="打开写作设置">未选择模型</button>
+                                            <span class="writer-desk-conceive-hint">先扩写提示词，选中后直接生成正文</span>
+                                        </div>
+                                        <div class="desktop-native-composer-footer">
+                                            <button class="desktop-primary-action" type="button" data-native-conceive-generate>扩写提示词</button>
+                                            <button class="desktop-secondary-action" type="button" data-native-conceive-cancel hidden>停止</button>
                                         </div>
                                     </div>
                                 </div>
@@ -395,7 +439,7 @@
                                                 <button class="desktop-native-rule-status" type="button" data-native-style-guard title="编辑项目与全局避用规则"><span data-style-guard-count>避用规则</span></button>
                                             </div>
                                             <div class="desktop-native-composer-footer desktop-native-generation-actions desktop-native-rewrite-main-actions">
-                                                <button class="desktop-primary-action" type="button" data-native-start-rewrite>生成候选</button>
+                                                <button class="desktop-primary-action" type="button" data-native-start-rewrite>生成 3 份修订稿</button>
                                             </div>
                                         </div>
                                     </div>
@@ -407,7 +451,9 @@
                         <div class="writer-desk-sidebar-toolbar" data-native-desk-sidebar-toolbar>
                             <label for="writer-desk-tool">手边</label>
                             <select id="writer-desk-tool" data-native-desk-tool aria-label="打开写作工具">
-                                <option value="candidate" hidden>候选稿</option>
+                                <option value="candidate" hidden>正文候选</option>
+                                <option value="directions" hidden>提示词方案</option>
+                                <option value="revisions" hidden>修订候选</option>
                                 <option value="overview">当前场景</option>
                                 <option value="characters">人物</option>
                                 <option value="context">资料与引用</option>
@@ -416,6 +462,7 @@
                                 <option value="search">查找与替换</option>
                                 <option value="history">调用历史</option>
                             </select>
+                            <button class="desktop-secondary-action writer-revision-batch-close" type="button" data-native-revision-batch-close hidden>关闭本组修订</button>
                         </div>
                         <button class="writer-desk-candidate-return" type="button" data-native-desk-show-candidate hidden>返回候选稿 <span aria-hidden="true">↗</span></button>
                         <section class="writer-desk-result-host" data-native-desk-result-host aria-label="候选稿" hidden>
@@ -449,6 +496,46 @@
                                     <button class="desktop-secondary-action" type="button" data-native-retry-generation>同条件再试</button>
                                     <button class="desktop-secondary-action" type="button" data-native-discard-generation>放弃候选</button>
                                 </div>
+                            </div>
+                        </section>
+                        <section class="writer-revision-batch-host" data-native-revision-batch-host aria-labelledby="writer-revision-batch-title" hidden>
+                            <header class="writer-revision-batch-heading">
+                                <h2 id="writer-revision-batch-title" data-native-revision-batch-title>修订候选</h2>
+                                <span data-native-revision-batch-group-label></span>
+                            </header>
+                            <div class="writer-revision-batch-navigation">
+                                <button class="desktop-secondary-action" type="button" data-native-revision-batch-previous>上一组修订稿</button>
+                                <button class="desktop-secondary-action" type="button" data-native-revision-batch-next>下一组修订稿</button>
+                            </div>
+                            <p class="writer-revision-batch-status" data-native-revision-batch-status role="status" aria-live="polite"></p>
+                            <div class="writer-revision-batch-tabs" data-native-revision-batch-tabs role="group" aria-label="选择修订稿"></div>
+                            <div class="writer-revision-batch-prose" data-native-revision-batch-body tabindex="0" aria-label="当前修订稿全文"></div>
+                            <details class="writer-revision-batch-reasoning" data-native-revision-batch-reasoning hidden>
+                                <summary>查看当前修订稿的思考摘要</summary>
+                                <pre data-native-revision-batch-reasoning-text></pre>
+                            </details>
+                            <div class="writer-revision-batch-actions">
+                                <button class="desktop-secondary-action" type="button" data-native-revision-batch-compare>展开对比修订稿</button>
+                                <button class="desktop-secondary-action" type="button" data-native-revision-batch-retry>重新生成当前修订稿</button>
+                                <button class="desktop-secondary-action writer-revision-batch-wide" type="button" data-native-revision-batch-regenerate>重新生成全部修订稿（3 份）</button>
+                                <button class="desktop-secondary-action writer-revision-batch-wide" type="button" data-native-revision-batch-stop hidden>停止本组修订</button>
+                                <button class="desktop-primary-action writer-revision-batch-wide" type="button" data-native-revision-batch-accept>用修订稿 A 替换选中原文</button>
+                            </div>
+                        </section>
+                        <section class="writer-desk-directions" data-native-conceive-host aria-labelledby="writer-desk-directions-title" hidden>
+                            <h2 id="writer-desk-directions-title">提示词方案</h2>
+                            <p data-native-conceive-status role="status">输入粗略想法，或直接基于当前场景扩写 3 份写作提示词。</p>
+                            <div class="writer-desk-conceive-tabs" data-native-conceive-results role="group" aria-labelledby="writer-desk-directions-title"></div>
+                            <div class="writer-desk-conceive-editor-wrap" data-native-conceive-editor-wrap hidden>
+                                <div class="writer-desk-conceive-editor-head">
+                                    <span>当前提示词（可直接微调）</span>
+                                    <span class="writer-desk-conceive-focus" data-native-conceive-focus></span>
+                                </div>
+                                <textarea data-native-conceive-editor rows="8" aria-label="已选写作提示词" placeholder="选择一份提示词方案后，可在这里微调细节，再直接生成正文。"></textarea>
+                            </div>
+                            <div class="writer-desk-conceive-actions">
+                                <button class="desktop-primary-action" type="button" data-native-conceive-apply disabled>用此提示词生成正文</button>
+                                <button class="desktop-secondary-action" type="button" data-native-conceive-refresh hidden>换一批</button>
                             </div>
                         </section>
                         <section class="writer-desk-overview" data-native-desk-overview aria-label="当前场景概览" hidden>
@@ -583,16 +670,111 @@
                             </div>
                         </section>
                     </aside>
+                    <dialog class="desktop-native-prompt-dialog writer-revision-batch-compare-dialog" data-native-revision-batch-compare-dialog aria-labelledby="writer-revision-compare-title">
+                        <header class="writer-revision-batch-compare-heading">
+                            <h2 id="writer-revision-compare-title" data-native-revision-batch-compare-title>对比修订稿</h2>
+                            <button class="desktop-secondary-action" type="button" data-native-revision-batch-compare-close>关闭对比</button>
+                        </header>
+                        <div class="writer-revision-batch-compare-controls">
+                        <label class="writer-revision-batch-compare-picker">左侧参照
+                            <select data-native-revision-batch-compare-reference aria-label="左侧对照内容">
+                                <option value="original">选中原文</option>
+                                <option value="A">固定修订稿 A</option>
+                                <option value="B">固定修订稿 B</option>
+                                <option value="C">固定修订稿 C</option>
+                                <option value="D">固定修订稿 D</option>
+                            </select>
+                        </label>
+                        <label class="writer-revision-batch-compare-picker">右侧修订稿
+                            <select data-native-revision-batch-compare-candidate aria-label="右侧对照的修订稿">
+                                <option value="A">修订稿 A</option>
+                                <option value="B">修订稿 B</option>
+                                <option value="C">修订稿 C</option>
+                                <option value="D">修订稿 D</option>
+                            </select>
+                        </label>
+                        <label class="writer-revision-batch-compare-diff-toggle">
+                            <input type="checkbox" data-native-revision-batch-compare-diff checked>
+                            <span>高亮差异</span>
+                        </label>
+                        <span class="writer-revision-batch-compare-stats" data-native-revision-batch-compare-stats></span>
+                        </div>
+                        <div class="writer-revision-batch-compare-columns">
+                            <section aria-label="原文或固定修订稿"><div class="writer-revision-batch-prose" data-native-revision-batch-compare-left tabindex="0"></div></section>
+                            <section aria-label="当前修订稿"><div class="writer-revision-batch-prose" data-native-revision-batch-compare-right tabindex="0"></div></section>
+                        </div>
+                    </dialog>
+                    <dialog id="writer-desk-prompt-dialog" class="desktop-native-prompt-dialog writer-desk-prompt-dialog" data-native-desk-prompt-dialog aria-labelledby="writer-desk-prompt-title">
+                        <h2 id="writer-desk-prompt-title" data-native-desk-prompt-title>编辑提示词</h2>
+                        <textarea data-native-desk-prompt-editor aria-labelledby="writer-desk-prompt-title" rows="12" autofocus></textarea>
+                        <form method="dialog" class="writer-desk-prompt-actions">
+                            <button class="desktop-primary-action" type="submit">完成</button>
+                        </form>
+                    </dialog>
                     <dialog class="desktop-native-prompt-dialog writer-desk-appearance-dialog" data-native-desk-appearance aria-labelledby="writer-desk-appearance-title">
                         <header class="desktop-native-summary-dialog-header">
                             <h2 id="writer-desk-appearance-title">书桌外观</h2>
                         </header>
                         <div class="writer-desk-appearance-fields">
-                            <label><span>正文字号 <output data-native-desk-font-size-value>24 px</output></span><input type="range" min="18" max="32" step="1" data-native-desk-font-size aria-label="正文字号"></label>
-                            <label><span>正文字体</span><select data-native-desk-font-family><option value="serif">宋体 / 衬线</option><option value="system">系统默认</option><option value="yahei">微软雅黑</option></select></label>
-                            <label><span>书桌配色</span><select data-native-desk-theme aria-label="书桌配色"><option value="day">纸白</option><option value="night">夜航</option><option value="global">跟随全局配色</option></select></label>
+                            <div class="writer-desk-density-presets" role="group" aria-label="排版密度预设">
+                                <span>阅读密度</span>
+                                <div class="writer-desk-density-buttons">
+                                    <button class="desktop-secondary-action" type="button" data-native-desk-density="compact">紧凑码字</button>
+                                    <button class="desktop-secondary-action" type="button" data-native-desk-density="comfort">舒适平衡</button>
+                                    <button class="desktop-secondary-action" type="button" data-native-desk-density="reading">精读大字</button>
+                                </div>
+                            </div>
+                            <label>
+                                <span>正文字体</span>
+                                <div class="writer-desk-font-row">
+                                    <select data-native-desk-font-family>
+                                        <option value="serif">思源宋体（内置）</option>
+                                        <option value="wenkai">霞鹜文楷 · 屏幕版（内置）</option>
+                                        <option value="sans">思源黑体 · 可变（内置）</option>
+                                        <option value="zhuque">朱雀仿宋（内置）</option>
+                                        <option value="yahei">微软雅黑</option>
+                                        <option value="system">系统默认</option>
+                                    </select>
+                                    <button class="desktop-secondary-action" type="button" data-native-desk-import-font>导入字体</button>
+                                    <input type="file" accept=".ttf,.otf,.woff2" data-native-desk-font-file hidden>
+                                </div>
+                            </label>
+                            <p class="writer-desk-font-status" data-native-desk-font-status role="status" hidden></p>
+                            <label><span>正文字号 <output data-native-desk-font-size-value>24 px</output></span><input type="range" min="14" max="32" step="1" data-native-desk-font-size aria-label="正文字号"></label>
+                            <label><span>字体粗细 <output data-native-desk-font-weight-value>400</output></span><input type="range" min="300" max="700" step="50" data-native-desk-font-weight aria-label="字体粗细"></label>
+                            <label><span>行距 <output data-native-desk-line-height-value>1.90</output></span><input type="range" min="1.35" max="2.2" step="0.05" data-native-desk-line-height aria-label="行距"></label>
+                            <label><span>字间距 <output data-native-desk-letter-spacing-value>0.025 em</output></span><input type="range" min="0" max="0.12" step="0.005" data-native-desk-letter-spacing aria-label="字间距"></label>
+                            <label><span>版心宽度 <output data-native-desk-text-width-value>760 px</output></span><input type="range" min="620" max="1240" step="20" data-native-desk-text-width aria-label="版心宽度"></label>
+                            <label><span>书桌配色</span><select data-native-desk-theme aria-label="书桌配色"><option value="day">纸白</option><option value="warm">暖纸（米黄护眼）</option><option value="sage">青灰护眼</option><option value="night">夜航（深色）</option><option value="global">跟随全局配色</option></select></label>
+                            <label><span>滚轮翻页</span><select data-native-desk-wheel-mode aria-label="鼠标滚轮翻页速度"><option value="normal">标准滚动</option><option value="half">快速（半屏）</option><option value="page">整屏翻页</option></select></label>
+                            <label class="writer-desk-check"><input type="checkbox" data-native-desk-typewriter><span>打字机模式（输入行保持在屏幕中段）</span></label>
                             <label class="writer-desk-check"><input type="checkbox" data-native-desk-reduce-motion><span>减少动态效果</span></label>
-                            <p>更多行距、正文宽度、段距与目标字数设置，可在「更多 → 排版」中调整。</p>
+                            <details class="writer-desk-format-details">
+                                <summary>一键排版规则</summary>
+                                <div class="writer-desk-format-body">
+                                    <div class="writer-desk-density-presets" role="group" aria-label="一键排版风格">
+                                        <span>段落风格</span>
+                                        <div class="writer-desk-density-buttons">
+                                            <button class="desktop-secondary-action" type="button" data-native-format-preset="webnovel">网文分段</button>
+                                            <button class="desktop-secondary-action" type="button" data-native-format-preset="book">传统紧排</button>
+                                            <button class="desktop-secondary-action" type="button" data-native-format-preset="modern">清爽无缩进</button>
+                                        </div>
+                                    </div>
+                                    <label class="writer-desk-check"><input type="checkbox" data-native-format-indent checked><span>段首自动缩进两格（全角空格）</span></label>
+                                    <label class="writer-desk-check"><input type="checkbox" data-native-format-blank-lines checked><span>段间保留一个空行</span></label>
+                                    <label class="writer-desk-check"><input type="checkbox" data-native-format-punctuation checked><span>自动规范中英文标点、省略号与多余空格</span></label>
+                                    <label class="writer-desk-check"><input type="checkbox" data-native-format-unwrap checked><span>自动合并句子中间的误断行</span></label>
+                                    <label>
+                                        <span>引号风格</span>
+                                        <select data-native-format-quote-style aria-label="引号风格">
+                                            <option value="keep">保持原引号（直引号转中文引号）</option>
+                                            <option value="curly">统一为中文双引号 “”</option>
+                                            <option value="corner">统一为直角引号 「」</option>
+                                        </select>
+                                    </label>
+                                    <button class="desktop-secondary-action writer-desk-format-run" type="button" data-native-format-manuscript>立即排版当前正文</button>
+                                </div>
+                            </details>
                         </div>
                         <div class="desktop-native-generation-actions">
                             <button class="desktop-primary-action" type="button" data-native-desk-appearance-close>完成</button>

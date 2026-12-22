@@ -1,4 +1,9 @@
+    function nativeRevisionGenerationBusy() {
+        return !!window.NativeRevisionBatches?.busy();
+    }
+
     function nativeGenerationEditorLocked() {
+        if (window.NativeRevisionBatches?.isEditorLocked()) return true;
         const generation = nativeEditorState.generation;
         const scene = currentNativeScene();
         if (!generation || !generation.inProgress || !scene) return false;
@@ -193,9 +198,14 @@
         const generation = nativeEditorState.generation;
         const scene = currentNativeScene();
         const isPreviewTask = generation.task === 'rewrite' || generation.task === 'regenerate-selection';
+        const writerRoot = document.querySelector('[data-native-writer]');
+        const activeDeskMode = writerRoot && writerRoot.dataset ? writerRoot.dataset.deskMode : '';
+        const expectedDeskMode = generation.originMode === 'conceive' ? 'conceive' : 'write';
+        const modeMatches = !activeDeskMode || activeDeskMode === expectedDeskMode;
         const hasPendingInline = !!generation.text
             && generation.inlineLastSyncedText !== generation.inlineBaseText
             && !isPreviewTask
+            && modeMatches
             && !!scene
             && generation.pendingSceneId === scene.id
             && !!editor;
@@ -233,6 +243,8 @@
         return true;
     }
 
+    window.syncNativeGenerationLayer = syncNativeGenerationLayer;
+
     function queueNativeGenerationLayer() {
         const layer = nativeEditorElements().generationLayer;
         if (!layer || layer.__nativeGenerationLayerFrame) return;
@@ -255,9 +267,10 @@
     }
 
     function insertNativeHistoryRecord(record) {
+        if (record?.revisionBatch && window.NativeRevisionBatches) return window.NativeRevisionBatches.openHistory(record);
         const generation = nativeEditorState.generation;
         if (!record || !record.resultText) return;
-        if (generation.inProgress) {
+        if (generation.inProgress || nativeRevisionGenerationBusy()) {
             setNativeSaveStatus('请先停止生成，再写入历史结果。', 'info');
             return;
         }
@@ -267,6 +280,7 @@
             setNativeSaveStatus('请先采纳或放弃当前候选，再打开历史候选。', 'info');
             return;
         }
+        if (typeof window.openNativeWriterDeskMode === 'function') window.openNativeWriterDeskMode('write');
         resetNativeGenerationStreamFlags(generation);
         generation.beat = record.beat || '';
         generation.text = record.resultText || '';
@@ -320,6 +334,10 @@
 
     async function retryNativeHistoryRecord(record) {
         if (!record) return;
+        if (record.revisionBatch && window.NativeRevisionBatches) {
+            const opened = window.NativeRevisionBatches.openHistory(record);
+            return opened.ok ? window.NativeRevisionBatches.retryCurrent() : opened;
+        }
         const elements = nativeEditorElements();
         const scene = currentNativeScene();
         if (!scene) {
@@ -332,19 +350,22 @@
             await loadSettings();
         }
         const generation = nativeEditorState.generation;
-        if (generation.inProgress) return;
+        if (generation.inProgress || nativeRevisionGenerationBusy()) return;
         generation.beat = record.beat || '';
         if (elements.beatInput) elements.beatInput.value = generation.beat;
         if (elements.generationResult) elements.generationResult.textContent = '';
         if (elements.generationOutput) elements.generationOutput.hidden = false;
         setNativeSaveStatus('正在按历史要求生成候选…', 'info');
+        if (typeof window.openNativeWriterDeskMode === 'function') window.openNativeWriterDeskMode('write');
         nativeEditorState.assistantPanel = 'generate';
         await startNativeGeneration();
     }
 
-    function buildNativePrompt() {
+    function buildNativePrompt(options = {}) {
         const elements = nativeEditorElements();
-        if (elements.beatInput) nativeEditorState.generation.beat = elements.beatInput.value;
+        const useOverride = typeof options.beatOverride === 'string';
+        if (!useOverride && elements.beatInput) nativeEditorState.generation.beat = elements.beatInput.value;
+        const effectiveBeat = useOverride ? options.beatOverride : nativeEditorState.generation.beat;
         const scene = currentNativeScene();
         const snapshot = nativeEditorState.snapshot;
         if (!scene || !snapshot || !window.DraftHarborPromptBuilder) return null;
@@ -357,7 +378,7 @@
                     ...snapshot,
                     currentSceneId: scene.id
                 },
-                beat: nativeEditorState.generation.beat,
+                beat: effectiveBeat,
                 selection: {
                     currentSceneId: scene.id,
                     povCharacter: scene.povCharacter || scene.pov,
@@ -401,7 +422,7 @@
             });
         });
         return window.DraftHarborPromptBuilder.buildFictionPrompt({
-            beat: nativeEditorState.generation.beat,
+            beat: effectiveBeat,
             sceneContext: nativeSceneContent(scene.id),
             options: {
                 povCharacter: scene.povCharacter || '',
@@ -632,7 +653,8 @@
 
     async function startNativeGeneration(options = {}) {
         const elements = nativeEditorElements();
-        if (elements.beatInput) nativeEditorState.generation.beat = elements.beatInput.value;
+        const hasBeatOverride = typeof options.beatOverride === 'string';
+        if (!hasBeatOverride && elements.beatInput) nativeEditorState.generation.beat = elements.beatInput.value;
         if (settingsState.loading && settingsState.loadPromise) {
             await settingsState.loadPromise.catch(() => null);
         } else if (!settingsState.runtimeProvider) {
@@ -645,9 +667,13 @@
             return { ok: false, reason: 'no-scene' };
         }
         const generation = nativeEditorState.generation;
-        if (generation.inProgress) return { ok: false, reason: 'in-progress' };
+        if (generation.inProgress || nativeRevisionGenerationBusy()) return { ok: false, reason: 'in-progress' };
+        const originMode = options.originMode === 'conceive'
+            ? 'conceive'
+            : (options.retry === true && generation.originMode === 'conceive' ? 'conceive' : 'write');
         const retryRequest = options.retry === true && generation.pendingSceneId && generation.continuationRequest;
-        if (generation.genTask === 'beat' && !retryRequest && !generation.beat.trim()) {
+        const effectiveBeat = hasBeatOverride ? options.beatOverride : generation.beat;
+        if (generation.genTask === 'beat' && !retryRequest && !effectiveBeat.trim()) {
             setNativeSaveStatus('请输入 beat', 'error');
             return { ok: false, reason: 'empty-beat' };
         }
@@ -665,13 +691,14 @@
         }
         const previous = pending && generation.text ? { ...generation } : null;
         const prompt = options.retry === true && pending && generation.continuationRequest
-            ? generation.continuationRequest : buildNativePrompt();
+            ? generation.continuationRequest
+            : buildNativePrompt(hasBeatOverride ? { beatOverride: options.beatOverride } : undefined);
         if (!prompt) {
             setNativeSaveStatus('Prompt 构建失败', 'error');
             return { ok: false, reason: 'no-prompt' };
         }
 
-        const requestBeat = options.retry === true && pending ? generation.continuationBeat : generation.beat;
+        const requestBeat = options.retry === true && pending ? generation.continuationBeat : effectiveBeat;
         const retainPrevious = () => {
             if (!previous) return false;
             Object.assign(generation, previous);
@@ -683,6 +710,7 @@
         generation.prompt = prompt;
         generation.record = null;
         if (!pending && !prepareInlineGeneration('fiction-prose', prompt)) return { ok: false, reason: 'no-editor' };
+        generation.originMode = originMode;
         generation.continuationRequest = { ...prompt, messages: typeof structuredClone === 'function'
             ? structuredClone(prompt.messages || []) : JSON.parse(JSON.stringify(prompt.messages || [])) };
         generation.continuationBeat = requestBeat;
@@ -865,7 +893,7 @@
 
     function nativeSelectionTaskBlocked(action, retry = false) {
         const generation = nativeEditorState.generation;
-        if (generation.inProgress) {
+        if (generation.inProgress || nativeRevisionGenerationBusy()) {
             setNativeSaveStatus('请先等待当前生成完成，或停止生成。', 'info');
             return 'in-progress';
         }
@@ -971,7 +999,6 @@
             return true;
         };
         generation.task = options.action;
-        generation.beat = prompt.instruction;
         generation.text = '';
         resetNativeGenerationStreamFlags(generation);
         generation.prompt = prompt;
@@ -1081,6 +1108,7 @@
     }
 
     async function startNativeRewrite(options = {}) {
+        if (window.NativeRevisionBatches) return window.NativeRevisionBatches.start(options);
         let blocked = nativeSelectionTaskBlocked('rewrite', options.retry === true);
         if (blocked) return { ok: false, reason: blocked };
         const elements = nativeEditorElements();
@@ -1107,7 +1135,7 @@
             return { ok: false, reason: 'no-selection' };
         }
         var generation = nativeEditorState.generation;
-        if (generation.inProgress) return { ok: false, reason: 'in-progress' };
+        if (generation.inProgress || nativeRevisionGenerationBusy()) return { ok: false, reason: 'in-progress' };
         return runNativeSelectionAITask({
             action: 'rewrite',
             retry: options.retry === true,
@@ -1149,7 +1177,7 @@
             return { ok: false, reason: 'no-selection' };
         }
         var generation = nativeEditorState.generation;
-        if (generation.inProgress) return { ok: false, reason: 'in-progress' };
+        if (generation.inProgress || nativeRevisionGenerationBusy()) return { ok: false, reason: 'in-progress' };
         return runNativeSelectionAITask({
             action: 'regenerate-selection',
             retry: options.retry === true,
@@ -1182,7 +1210,7 @@
         const chapter = currentNativeChapterByState();
         const snapshot = nativeEditorState.snapshot;
         const generation = nativeEditorState.generation;
-        if (!snapshot || !scene || !chapter || generation.inProgress) return;
+        if (!snapshot || !scene || !chapter || generation.inProgress || nativeRevisionGenerationBusy()) return;
         if (generation.text && generation.task !== 'summary') {
             setNativeSaveStatus('请先采纳或放弃当前候选，再生成摘要。', 'info');
             return;

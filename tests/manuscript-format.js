@@ -106,4 +106,34 @@ assert.strictEqual(
     'indent can be disabled'
 );
 
+assert.strictEqual(
+    format('他说:"忘了关引号。\n\n她说:"下一段不受影响。"'),
+    `${INDENT}他说：“忘了关引号。\n${INDENT}她说：“下一段不受影响。”`,
+    'an unclosed ASCII quote on one line must not invert quotes in later paragraphs'
+);
+
+assert.strictEqual(
+    format('她说：「走吧。」\n他问:"去哪？"', { quoteStyle: 'curly', blankLines: 1 }),
+    `${INDENT}她说：“走吧。”\n\n${INDENT}他问：“去哪？”`,
+    'quoteStyle curly unifies corner and ASCII quotes into Chinese double quotes'
+);
+
+assert.strictEqual(
+    format('她说：“走吧。”\n他问:"去哪？"', { quoteStyle: 'corner', blankLines: 1 }),
+    `${INDENT}她说：「走吧。」\n\n${INDENT}他问：「去哪？」`,
+    'quoteStyle corner unifies curly and ASCII quotes into corner quotes'
+);
+
+assert.strictEqual(
+    format('别跑啦～\n下一句。'),
+    `${INDENT}别跑啦～\n${INDENT}下一句。`,
+    'lines ending with fullwidth tilde stay separate paragraphs'
+);
+
+assert.strictEqual(
+    format('她顿了顿———然后笑了。'),
+    `${INDENT}她顿了顿——然后笑了。`,
+    'three or more em-dashes normalize to standard double em-dash'
+);
+
 console.log('Manuscript format test passed.');

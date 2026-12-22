@@ -107,10 +107,62 @@
         return low;
     }
 
+    function readerIllustratedInlineActive() {
+        return readerState.layoutMode === 'illustrated' && readerState.illustrationStyle === 'inline';
+    }
+
+    function readerPageHasIllustrations(page) {
+        if (!page || readerState.layoutMode !== 'illustrated' || readerIllustratedInlineActive()) return false;
+        return typeof window.readerPageHasActiveIllustrations === 'function'
+            ? !!window.readerPageHasActiveIllustrations(page)
+            : false;
+    }
+
+    function readerSpreadSizeAt(pageIndex = readerState.pageIndex) {
+        if (readerState.effectiveLayoutMode === 'double-page') return 2;
+        if (readerState.effectiveLayoutMode === 'illustrated') {
+            if (readerIllustratedInlineActive()) return 2;
+            const current = readerState.pages[pageIndex];
+            const next = readerState.pages[pageIndex + 1];
+            if (current && next && !readerPageHasIllustrations(current) && !readerPageHasIllustrations(next)) return 2;
+        }
+        return 1;
+    }
+
+    function readerTargetPageIndex(currentIndex, pendingDelta) {
+        const pages = readerState.pages || [];
+        if (!pages.length || !pendingDelta) return currentIndex;
+        const fixedDouble = readerState.effectiveLayoutMode === 'double-page'
+            || (readerState.effectiveLayoutMode === 'illustrated' && readerIllustratedInlineActive());
+        if (fixedDouble) {
+            const maxStart = Math.max(0, pages.length - (pages.length % 2 || 2));
+            return Math.max(0, Math.min(maxStart, currentIndex + pendingDelta * 2));
+        }
+        if (readerState.effectiveLayoutMode === 'illustrated') {
+            let index = currentIndex;
+            const steps = Math.abs(pendingDelta);
+            const direction = pendingDelta > 0 ? 1 : -1;
+            for (let step = 0; step < steps; step += 1) {
+                if (direction > 0) {
+                    const advance = readerSpreadSizeAt(index);
+                    if (index + advance >= pages.length) break;
+                    index += advance;
+                } else {
+                    if (index <= 0) break;
+                    if (readerPageHasIllustrations(pages[index - 1])) index -= 1;
+                    else if (index >= 2 && !readerPageHasIllustrations(pages[index - 2])) index -= 2;
+                    else index -= 1;
+                }
+            }
+            return index;
+        }
+        return Math.max(0, Math.min(pages.length - 1, currentIndex + pendingDelta));
+    }
+
     function captureReaderPositionLocator() {
         if (!readerState.currentChapter) return null;
         if (readerState.effectiveLayoutMode !== 'flow') {
-            const spreadSize = readerState.effectiveLayoutMode === 'double-page' ? 2 : 1;
+            const spreadSize = readerSpreadSizeAt(readerState.pageIndex);
             if (readerState.anchorLocator) {
                 const anchorPage = window.DraftHarborReaderLayout.pageIndexForLocator(readerState.pages, readerState.anchorLocator);
                 if (anchorPage >= readerState.pageIndex && anchorPage < readerState.pageIndex + spreadSize) {
@@ -191,7 +243,7 @@
     }
 
     function readerLayoutKey(metrics) {
-        return window.DraftHarborReaderLayout.layoutCacheKey({
+        const base = window.DraftHarborReaderLayout.layoutCacheKey({
             revisionId: readerState.activeRevisionId,
             chapterId: readerState.activeChapterId,
             requestedMode: readerState.layoutMode,
@@ -215,6 +267,10 @@
             textAlign: readerState.textAlign || 'start',
             indent: readerState.indent
         });
+        const inlineSig = readerIllustratedInlineActive()
+            ? `|inline:${window.readerInlineIllustrationSignature?.() || ''}`
+            : '';
+        return `${base}${inlineSig}`;
     }
 
     function cacheReaderPages(key, pages) {
@@ -275,7 +331,16 @@
         topSpacer.dataset.readerVirtualSpacer = 'top';
         topSpacer.style.height = `${Math.round(topHeight)}px`;
         content.appendChild(topSpacer);
-        blocks.slice(range.start, range.end).forEach((block) => content.appendChild(createReaderBlockNode(block)));
+        blocks.slice(range.start, range.end).forEach((block) => {
+            content.appendChild(createReaderBlockNode(block));
+            if (readerIllustratedInlineActive()) {
+                const inlineItems = window.readerInlineIllustrationsForBlock?.(block.blockId) || [];
+                inlineItems.forEach((item) => {
+                    const figure = window.createReaderInlineIllustrationNode?.(item, { paged: false });
+                    if (figure) content.appendChild(figure);
+                });
+            }
+        });
         const bottomSpacer = document.createElement('div');
         bottomSpacer.className = 'desktop-reader-virtual-spacer';
         bottomSpacer.dataset.readerVirtualSpacer = 'bottom';
@@ -321,11 +386,23 @@
         }
     }
 
-    function renderReaderPage(page, pageNumber) {
+    function renderReaderPage(page, pageNumber, options = {}) {
         const pageNode = document.createElement('section');
         pageNode.className = 'desktop-reader-page';
         pageNode.dataset.readerPage = String(pageNumber);
         pageNode.setAttribute('aria-label', `第 ${pageNumber + 1} 页`);
+        const spreadRole = options.spreadRole || 'single';
+        const totalPages = Math.max(1, Number(options.totalPages) || readerState.pages.length || 1);
+        const bookTitle = String(readerState.documentMetadata?.title || readerState.document?.title || '').trim();
+        const chapterTitle = String(readerState.currentChapter?.title || '').trim();
+        const headerText = spreadRole === 'left'
+            ? (bookTitle || chapterTitle)
+            : (chapterTitle || bookTitle);
+        pageNode.dataset.readerPageSide = spreadRole;
+        if (headerText) pageNode.dataset.readerRunningHeader = headerText;
+        pageNode.dataset.readerRunningFooter = spreadRole === 'single'
+            ? `${pageNumber + 1} / ${totalPages}`
+            : String(pageNumber + 1);
         if (!page || !page.segments.length) {
             const empty = document.createElement('p');
             empty.textContent = '这一页暂时没有正文。';
@@ -333,6 +410,12 @@
             return pageNode;
         }
         page.segments.forEach((segment) => {
+            if (segment.type === 'illustration') {
+                const item = window.readerIllustrationById?.(segment.illustrationId);
+                const figure = item ? window.createReaderInlineIllustrationNode?.(item, { paged: true }) : null;
+                if (figure) pageNode.appendChild(figure);
+                return;
+            }
             const block = readerState.currentChapter.blocks[segment.blockIndex];
             if (block) pageNode.appendChild(createReaderBlockNode(block, segment.startOffset, segment.endOffset));
         });
@@ -540,6 +623,29 @@
                     startOffset = endOffset;
                     if (startOffset < text.length) commitPage();
                 }
+                if (readerIllustratedInlineActive()) {
+                    const inlineItems = window.readerInlineIllustrationsForBlock?.(normalizedBlock.blockId) || [];
+                    inlineItems.forEach((item) => {
+                        const probeFigure = window.createReaderInlineIllustrationProbeNode?.(item);
+                        if (!probeFigure) return;
+                        probe.pageNode.appendChild(probeFigure);
+                        const fits = probe.pageNode.scrollHeight <= probe.pageNode.clientHeight + 1
+                            && probe.pageNode.scrollWidth <= probe.pageNode.clientWidth + 1;
+                        if (!fits && page.segments.length) {
+                            probeFigure.remove();
+                            commitPage();
+                            probe.pageNode.appendChild(probeFigure);
+                        }
+                        page.segments.push({
+                            blockId: normalizedBlock.blockId,
+                            blockIndex,
+                            type: 'illustration',
+                            illustrationId: item.illustrationId,
+                            startOffset: text.length,
+                            endOffset: text.length
+                        });
+                    });
+                }
             });
             if (page.segments.length || !pages.length) commitPage();
             return pages;
@@ -561,9 +667,9 @@
         if (touchPrevious) touchPrevious.hidden = !paged;
         if (touchNext) touchNext.hidden = !paged;
         if (!paged) return;
-        const spreadSize = readerState.effectiveLayoutMode === 'double-page' ? 2 : 1;
+        const spreadSize = readerSpreadSizeAt(readerState.pageIndex);
         const lastVisible = Math.min(readerState.pages.length, readerState.pageIndex + spreadSize);
-        if (label) label.textContent = spreadSize === 2
+        if (label) label.textContent = spreadSize === 2 && lastVisible > readerState.pageIndex + 1
             ? `第 ${readerState.pageIndex + 1}–${lastVisible} / ${readerState.pages.length} 页`
             : `第 ${readerState.pageIndex + 1} / ${readerState.pages.length} 页`;
         if (previous) previous.disabled = readerState.pageIndex <= 0 && !window.readerHasAdjacentChapter?.(-1);
@@ -637,19 +743,34 @@
         let pageIndex = locator
             ? window.DraftHarborReaderLayout.pageIndexForLocator(pages, locator)
             : Math.max(0, Math.min(pages.length - 1, readerState.pageIndex || 0));
-        if (metrics.effective === 'double-page') pageIndex -= pageIndex % 2;
+        const fixedDouble = metrics.effective === 'double-page'
+            || (metrics.effective === 'illustrated' && readerIllustratedInlineActive());
+        if (fixedDouble) pageIndex -= pageIndex % 2;
         readerState.pageIndex = pageIndex;
         content.replaceChildren();
         const deck = document.createElement('div');
         deck.className = 'desktop-reader-page-deck';
         applyReaderDeckGeometry(deck, metrics);
-        deck.dataset.readerSpread = metrics.effective === 'double-page' ? 'double' : 'single';
+        const spreadSize = readerSpreadSizeAt(pageIndex);
+        const showTwoTextPages = spreadSize === 2 && !!pages[pageIndex + 1];
+        const hasSideIllustration = metrics.effective === 'illustrated'
+            && !readerIllustratedInlineActive()
+            && readerPageHasIllustrations(pages[pageIndex]);
+        deck.dataset.readerSpread = showTwoTextPages ? 'double' : 'single';
+        if (metrics.effective === 'illustrated' && showTwoTextPages) deck.dataset.readerIllustratedDouble = 'true';
         deck.style.setProperty('--reader-illustrated-page-width', `${metrics.pageWidth}px`);
-        deck.appendChild(renderReaderPage(pages[pageIndex], pageIndex));
-        if (metrics.effective === 'double-page' && pages[pageIndex + 1]) deck.appendChild(renderReaderPage(pages[pageIndex + 1], pageIndex + 1));
+        deck.appendChild(renderReaderPage(pages[pageIndex], pageIndex, {
+            totalPages: pages.length,
+            spreadRole: (showTwoTextPages || hasSideIllustration) ? 'left' : 'single'
+        }));
+        if (showTwoTextPages) {
+            deck.appendChild(renderReaderPage(pages[pageIndex + 1], pageIndex + 1, {
+                totalPages: pages.length,
+                spreadRole: 'right'
+            }));
+        }
         window.appendReaderIllustrationPane?.(deck, pages[pageIndex], metrics.effective);
         content.appendChild(deck);
-        const spreadSize = metrics.effective === 'double-page' ? 2 : 1;
         readerState.prefetchedPages = [pages[pageIndex - spreadSize], pages[pageIndex + spreadSize]].filter(Boolean);
         content.scrollTop = 0;
         updateReaderPageControls();
@@ -748,12 +869,8 @@
                 readerState.pendingPageDelta = 0;
                 return;
             }
-            const spreadSize = readerState.effectiveLayoutMode === 'double-page' ? 2 : 1;
-            const maxStart = readerState.effectiveLayoutMode === 'double-page'
-                ? Math.max(0, readerState.pages.length - (readerState.pages.length % 2 || 2))
-                : Math.max(0, readerState.pages.length - 1);
             const pendingDelta = readerState.pendingPageDelta;
-            const target = Math.max(0, Math.min(maxStart, readerState.pageIndex + pendingDelta * spreadSize));
+            const target = readerTargetPageIndex(readerState.pageIndex, pendingDelta);
             readerState.pendingPageDelta = 0;
             if (target === readerState.pageIndex) {
                 const direction = pendingDelta < 0 ? -1 : pendingDelta > 0 ? 1 : 0;
@@ -784,22 +901,29 @@
         readerDeckTransitionSession?.finish();
     }
 
+    function readerDeckSheets(deck) {
+        return deck ? Array.from(deck.children).filter((child) => (
+            child.classList.contains('desktop-reader-page')
+            || child.classList.contains('desktop-reader-illustration-pane')
+        )) : [];
+    }
+
     function lockReaderTransitionSpine(deck, transition, direction, phase) {
-        if (!deck || deck.dataset.readerSpread !== 'double' || !['slide', 'cover'].includes(transition)) return;
+        const sheets = readerDeckSheets(deck);
+        if (!deck || (deck.dataset.readerSpread !== 'double' && sheets.length < 2) || !['slide', 'cover'].includes(transition)) return;
         deck.classList.add('is-reader-spine-locked');
         const motionName = transition === 'slide'
             ? `reader-page-slide-${phase}-${direction}`
             : phase === 'in' ? `reader-page-cover-in-${direction}` : '';
         if (motionName) {
-            const duration = transition === 'slide' ? 260 : 300;
+            const duration = transition === 'slide' ? 240 : 280;
             deck.style.setProperty('--reader-spread-page-motion', `${motionName} ${duration}ms cubic-bezier(0.22, 0.72, 0.25, 1) both`);
         }
-        Array.from(deck.children).forEach((pageNode) => {
-            if (!pageNode.classList.contains('desktop-reader-page')) return;
+        sheets.forEach((sheetNode) => {
             const slot = document.createElement('div');
             slot.className = 'desktop-reader-transition-page-slot';
-            pageNode.replaceWith(slot);
-            slot.appendChild(pageNode);
+            sheetNode.replaceWith(slot);
+            slot.appendChild(sheetNode);
         });
     }
 
@@ -853,7 +977,7 @@
         layer.append(outgoingDeck, animatedIncomingDeck);
         content.appendChild(layer);
 
-        const animatedIncomingTarget = animatedIncomingDeck.querySelector('.desktop-reader-transition-page-slot > .desktop-reader-page')
+        const animatedIncomingTarget = animatedIncomingDeck.querySelector('.desktop-reader-transition-page-slot > :first-child')
             || animatedIncomingDeck;
 
         let timer;

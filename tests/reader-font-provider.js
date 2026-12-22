@@ -7,7 +7,8 @@ const Provider = require('../src/core/document/reader-font-provider');
     load: async (entry) => entry.fontId !== 'user:broken'
   });
 
-  assert.strictEqual(provider.list().length, 4);
+  assert.strictEqual(provider.list().length, 5);
+  assert.strictEqual(provider.resolve('builtin:fangsong').actual.fontId, 'builtin:fangsong');
   assert.strictEqual(provider.resolve('builtin:serif').actual.fontId, 'builtin:serif');
   assert.strictEqual(provider.resolve('unknown').fallback, true);
 

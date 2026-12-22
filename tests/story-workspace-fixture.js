@@ -55,8 +55,10 @@ async function startFixture() {
         const text = plan.text ?? scriptedReply(action, context);
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }); res.flushHeaders();
         const emit = content => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`);
+        const emitReasoning = reasoning => res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { reasoning_content: reasoning }, finish_reason: null }] })}\n\n`);
+        if (plan.reasoning) emitReasoning(plan.reasoning);
         const split = Math.max(1, Math.floor(text.length / 2)); emit(text.slice(0, split));
-        const finish = disconnect => { pending.delete(finish); if (res.destroyed || res.writableEnded) return; if (disconnect) return res.destroy(); emit(text.slice(split)); res.end('data: [DONE]\n\n'); };
+        const finish = disconnect => { pending.delete(finish); if (res.destroyed || res.writableEnded) return; if (disconnect) return res.destroy(); if (plan.reasoningTail) emitReasoning(plan.reasoningTail); emit(text.slice(split)); res.end('data: [DONE]\n\n'); };
         res.on('close', () => pending.delete(finish));
         if (plan.hold) pending.add(finish); else finish();
     });

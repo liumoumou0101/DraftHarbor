@@ -52,9 +52,10 @@
             catalogVersion: 1,
             entries: [
                 { fontId: 'builtin:default', displayName: '系统默认', family: '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif' },
-                { fontId: 'builtin:serif', displayName: '宋体 / 衬线', family: '"SimSun", "Noto Serif CJK SC", Georgia, serif' },
-                { fontId: 'builtin:sans', displayName: '黑体 / 无衬线', family: '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif' },
-                { fontId: 'builtin:kai', displayName: '楷体', family: '"KaiTi", "STKaiti", "Kaiti SC", serif' }
+                { fontId: 'builtin:serif', displayName: '思源宋体（内置）', family: '"Noto Serif SC", "SimSun", "Noto Serif CJK SC", Georgia, serif' },
+                { fontId: 'builtin:kai', displayName: '霞鹜文楷 · 屏幕版（内置）', family: '"LXGW WenKai GB Screen", "KaiTi", "STKaiti", "Kaiti SC", serif' },
+                { fontId: 'builtin:sans', displayName: '思源黑体 · 可变（内置）', family: '"Noto Sans SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif' },
+                { fontId: 'builtin:fangsong', displayName: '朱雀仿宋（内置）', family: '"Zhuque Fangsong", "FangSong", "STFangsong", "Noto Serif SC", serif' }
             ]
         });
     }

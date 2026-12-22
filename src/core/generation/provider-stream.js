@@ -30,8 +30,8 @@
         maxDurationMs: 0
     });
 
-    const INLINE_THINK_OPEN = /<(think|thinking|analysis)(?:\s[^>]*)?>/i;
-    const INLINE_THINK_CLOSE = /<\/(think|thinking|analysis)>/i;
+    const INLINE_THINK_OPEN = /<(think|thinking|analysis|thought)(?:\s[^>]*)?>/i;
+    const INLINE_THINK_CLOSE = /<\/(think|thinking|analysis|thought)>/i;
 
     function incompleteInlineTagIndex(text) {
         const index = String(text || '').lastIndexOf('<');
@@ -439,7 +439,7 @@
             body.temperature = numeric(config.temperature, 0.8);
             body.max_tokens = numeric(config.maxTokens, 300);
         }
-        if (selection.thinking) {
+        if (selection.thinking && !(config.provider === 'google' && body.extra_body && body.extra_body.google)) {
             const unsupported = new Set(
                 (capability.thinkingDisabledParams && capability.thinkingDisabledParams.length)
                     ? capability.thinkingDisabledParams
@@ -510,6 +510,104 @@
             if (choice && choice.finish_reason) emit('', { type: 'finish', finishReason: choice.finish_reason });
             return !!(choice && choice.finish_reason);
         }, onActivity);
+    }
+
+    function createGoogleRequest(messages, config) {
+        const selection = resolveChatSelection(config);
+        const contents = [];
+        const system = [];
+        for (const message of Array.isArray(messages) ? messages : []) {
+            const text = String((message && message.content) || '');
+            if (message && message.role === 'system') {
+                if (text.trim()) system.push(text);
+                continue;
+            }
+            const role = message && message.role === 'assistant' ? 'model' : 'user';
+            const part = { text: text.trim() || ' ' };
+            const previous = contents[contents.length - 1];
+            if (previous && previous.role === role) previous.parts.push(part);
+            else contents.push({ role, parts: [part] });
+        }
+        if (!contents.length) contents.push({ role: 'user', parts: [{ text: ' ' }] });
+        const generationConfig = { ...thinkingRequestFields(config, selection, 'google-generative') };
+        if (!config.useProviderDefaults) {
+            generationConfig.maxOutputTokens = numeric(config.maxTokens, 8000);
+            generationConfig.temperature = numeric(config.temperature, 0.8);
+        }
+        const body = { contents };
+        if (system.length) body.systemInstruction = { parts: [{ text: system.join('\n\n') }] };
+        if (Object.keys(generationConfig).length) body.generationConfig = generationConfig;
+        return { body };
+    }
+
+    function googleUsage(usage) {
+        const reasoning = numeric(usage.thoughtsTokenCount, 0);
+        const prompt = numeric(usage.promptTokenCount, 0);
+        const completion = numeric(usage.candidatesTokenCount, 0) + reasoning;
+        return {
+            ...usage,
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            total_tokens: numeric(usage.totalTokenCount, prompt + completion),
+            completion_tokens_details: { reasoning_tokens: reasoning }
+        };
+    }
+
+    function visitGooglePayload(payload, emit) {
+        if (payload && payload.error) throw payloadError(payload.error, 'Gemini 返回错误。');
+        if (payload && payload.usageMetadata) emit('', { type: 'usage', usage: googleUsage(payload.usageMetadata) });
+        if (payload && payload.promptFeedback && payload.promptFeedback.blockReason) {
+            emit('', { type: 'finish', finishReason: String(payload.promptFeedback.blockReason).toLowerCase(), rawFinishReason: payload.promptFeedback.blockReason });
+            return true;
+        }
+        const candidates = Array.isArray(payload && payload.candidates) ? payload.candidates : [];
+        const candidate = candidates.find((item) => item && (item.index === 0 || item.index === undefined));
+        if (!candidate) return false;
+        const parts = candidate.content && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
+        for (const part of parts) {
+            // thoughtSignature is an encrypted continuation token, not displayable text.
+            if (part && typeof part.text === 'string' && part.text) emit(part.text, { type: part.thought === true ? 'reasoning' : 'content' });
+        }
+        if (!candidate.finishReason) return false;
+        const raw = String(candidate.finishReason);
+        emit('', { type: 'finish', finishReason: raw === 'STOP' ? 'stop' : (raw === 'MAX_TOKENS' ? 'length' : raw.toLowerCase()), rawFinishReason: raw });
+        return true;
+    }
+
+    async function requestGoogle(messages, emit, config, onActivity) {
+        const { endpoint, headers, body } = buildProviderRequest(messages, config);
+        const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal: config.signal });
+        if (!response.ok) {
+            let detail = '';
+            let providerType = '';
+            try {
+                const payload = await response.json();
+                const error = payload && payload.error;
+                detail = String((error && error.message) || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+                providerType = String((error && (error.status || error.code)) || '');
+            } catch (_) { /* keep status-only fallback */ }
+            throw providerError(`provider_http_${response.status}`, detail || `Gemini 返回 HTTP ${response.status}。`, {
+                status: response.status,
+                providerType,
+                retryAfter: response.headers && response.headers.get ? response.headers.get('retry-after') : null
+            });
+        }
+        if (typeof onActivity === 'function') onActivity();
+        if (isJsonResponse(response)) {
+            const payload = await response.json();
+            if (typeof onActivity === 'function') onActivity();
+            if (!visitGooglePayload(payload, emit)) throw providerError('provider_stream_incomplete', 'Gemini 响应缺少完成状态，已收到的内容可能不完整。');
+            return;
+        }
+        let terminal = false;
+        await consumeEventStream(response, (serialized) => {
+            let payload;
+            try { payload = JSON.parse(serialized); }
+            catch (_) { throw providerError('provider_stream_invalid', 'Gemini 生成数据损坏，结果可能不完整。'); }
+            terminal = visitGooglePayload(payload, emit) || terminal;
+            return terminal;
+        }, onActivity);
+        if (!terminal) throw providerError('provider_stream_incomplete', 'Gemini 响应缺少完成状态，已收到的内容可能不完整。');
     }
 
     function toAnthropicMessages(messages) {
@@ -793,7 +891,7 @@
         const catalog = resolveModelCatalog();
         const modelId = config && (config.model || config.aiModel);
         if (catalog && typeof catalog.getModelTransport === 'function') {
-            return catalog.getModelTransport(config.provider, modelId);
+            return catalog.getModelTransport(config.provider, modelId, config);
         }
         if (catalog && typeof catalog.getProviderTransport === 'function') {
             return catalog.getProviderTransport(config.provider);
@@ -815,17 +913,18 @@
     // Connection checks and generation must use identical protocol selection and authentication.
     function buildProviderRequest(messages, config = {}, options = {}) {
         const selection = resolveChatSelection(config);
-        const effective = { ...config, model: selection.model, enableThinking: selection.requestedThinking };
+        const effective = { ...config, model: selection.model, enableThinking: selection.requestedThinking, stream: options.stream !== false };
         const transport = resolveApiTransport(effective);
         const request = transport === 'anthropic-messages' ? createAnthropicRequest(messages, effective)
-            : (transport === 'responses' ? createResponsesRequest(messages, effective) : createChatRequest(messages, effective));
+            : (transport === 'responses' ? createResponsesRequest(messages, effective)
+                : (transport === 'google-generative' ? createGoogleRequest(messages, effective) : createChatRequest(messages, effective)));
         const endpoint = resolveChatEndpoint(effective);
         if (!endpoint) throw new Error('API endpoint is required.');
         const catalog = resolveModelCatalog();
         const headers = catalog && typeof catalog.providerAuthHeaders === 'function'
             ? catalog.providerAuthHeaders(effective.provider, effective.apiKey, effective.sessionId, { model: selection.model, transport })
             : { 'Content-Type': 'application/json', ...(effective.apiKey ? { Authorization: `Bearer ${effective.apiKey}` } : {}) };
-        request.body.stream = options.stream !== false;
+        if (transport !== 'google-generative') request.body.stream = options.stream !== false;
         if (!request.body.stream) delete request.body.stream_options;
         return { endpoint, headers, body: request.body, transport };
     }
@@ -877,7 +976,9 @@
                     ? await requestAnthropic(chatMessages, emit, activeSettings, watchdog.touch)
                     : (transport === 'responses'
                         ? await requestResponses(chatMessages, emit, activeSettings, watchdog.touch)
-                        : await requestChat(chatMessages, emit, activeSettings, watchdog.touch));
+                        : (transport === 'google-generative'
+                            ? await requestGoogle(chatMessages, emit, activeSettings, watchdog.touch)
+                            : await requestChat(chatMessages, emit, activeSettings, watchdog.touch)));
                 splitter.finish();
                 if (!contentCharacters) throw providerError(finishReason === 'length' ? 'provider_output_truncated' : 'provider_empty_response', finishReason === 'length' ? '生成额度或上下文上限已用尽，尚未返回正文；思考可能占用了输出预算。' : 'AI Provider 没有返回可用正文。');
                 return result;

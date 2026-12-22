@@ -11,7 +11,7 @@
     const LAYOUT_MODES = Object.freeze(['flow', 'single-page', 'double-page', 'illustrated', 'auto']);
     const PAGE_TRANSITIONS = Object.freeze(['fade', 'slide', 'cover', 'curl', 'none']);
     const THEME_IDS = Object.freeze(['paper', 'lamp', 'ink', 'oled', 'white', 'warm', 'eye', 'dark', 'sepia']);
-    const FONT_IDS = Object.freeze(['builtin:default', 'builtin:serif', 'builtin:sans', 'builtin:kai']);
+    const FONT_IDS = Object.freeze(['builtin:default', 'builtin:serif', 'builtin:sans', 'builtin:kai', 'builtin:fangsong']);
     const TEXT_ALIGNMENTS = Object.freeze(['start', 'justify']);
     const VISIBILITY_MODES = Object.freeze(['auto', 'visible', 'hidden']);
     const PAPER_MATERIALS = Object.freeze(['flat', 'soft', 'grain', 'fiber', 'aged', 'xuan', 'ruled', 'grid', 'canvas']);
@@ -100,7 +100,8 @@
             system: 'builtin:default',
             serif: 'builtin:serif',
             'sans-serif': 'builtin:sans',
-            kai: 'builtin:kai'
+            kai: 'builtin:kai',
+            fangsong: 'builtin:fangsong'
         }[family] || 'builtin:default';
     }
 
@@ -109,7 +110,8 @@
             'builtin:default': 'system',
             'builtin:serif': 'serif',
             'builtin:sans': 'sans-serif',
-            'builtin:kai': 'kai'
+            'builtin:kai': 'kai',
+            'builtin:fangsong': 'fangsong'
         }[fontId] || 'system';
     }
 

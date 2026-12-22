@@ -20,7 +20,7 @@ const workshop = require('../desktop/services/workshop-service');
     }
     try {
         await page.goto(fixture.servers.appUrl);
-        await page.getByText('雾港来信', { exact: true }).first().dblclick();
+        await page.locator('[data-view-panel="bookshelf"] .desktop-project-card[data-project-id="agent-demo"]').click();
         await page.waitForFunction(() => nativeEditorState.snapshot?.project.id === 'agent-demo');
         await page.locator('[data-view-target="workshop"]').click();
         await page.locator('[data-companion-shell]').waitFor({ state: 'visible' });

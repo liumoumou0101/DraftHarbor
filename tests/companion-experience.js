@@ -12,7 +12,7 @@ const workshop = require('../desktop/services/workshop-service');
     page.on('pageerror', error => errors.push(error.message));
     try {
         await page.goto(fixture.servers.appUrl);
-        await page.getByText('雾港来信', { exact: true }).first().dblclick();
+        await page.locator('[data-view-panel="bookshelf"] .desktop-project-card[data-project-id="agent-demo"]').click();
         await page.waitForFunction(() => nativeEditorState.snapshot?.project.id === 'agent-demo');
         assert.equal((await page.locator('[data-view-target="workshop"]').innerText()).trim(), '搭档');
         const originalView = await page.locator('#desktop-root').getAttribute('data-view');

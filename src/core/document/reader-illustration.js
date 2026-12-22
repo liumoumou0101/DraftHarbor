@@ -6,6 +6,14 @@
     }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     const FIT_MODES = Object.freeze(['contain', 'cover']);
+    const ASPECT_RATIOS = Object.freeze(['auto', '16:9', '4:3', '1:1', '3:4']);
+
+    function optionalFiniteInt(value, min, max) {
+        if (value === undefined || value === null || value === '') return undefined;
+        const number = Number(value);
+        if (!Number.isFinite(number)) return undefined;
+        return Math.round(Math.max(min, Math.min(max, number)));
+    }
 
     function cleanString(value, fallback = '') {
         return String(value === undefined || value === null ? fallback : value).trim();
@@ -48,6 +56,10 @@
         if (!updatedAt || Number.isNaN(new Date(updatedAt).getTime())) throw new Error('reader illustration updatedAt is invalid');
         const revisionId = cleanString(input.revisionId);
         const range = input.range === undefined ? undefined : createRange(input.range);
+        const displayWidth = optionalFiniteInt(input.displayWidth, 30, 100);
+        const displayHeight = optionalFiniteInt(input.displayHeight, 110, 560);
+        const rawAspect = cleanString(input.aspectRatio);
+        const aspectRatio = ASPECT_RATIOS.includes(rawAspect) && rawAspect !== 'auto' ? rawAspect : undefined;
         return Object.freeze({
             illustrationId,
             documentId,
@@ -64,7 +76,10 @@
             createdAt: new Date(createdAt).toISOString(),
             updatedAt: new Date(updatedAt).toISOString(),
             ...(revisionId ? { revisionId } : {}),
-            ...(range ? { range } : {})
+            ...(range ? { range } : {}),
+            ...(displayWidth !== undefined ? { displayWidth } : {}),
+            ...(displayHeight !== undefined ? { displayHeight } : {}),
+            ...(aspectRatio ? { aspectRatio } : {})
         });
     }
 
@@ -124,5 +139,5 @@
         return eligible.map(({ item }) => item);
     }
 
-    return { FIT_MODES, createReaderIllustration, compareAnchors, pageContainsAnchor, activeIllustrationsForPage };
+    return { FIT_MODES, ASPECT_RATIOS, createReaderIllustration, compareAnchors, pageContainsAnchor, activeIllustrationsForPage };
 });

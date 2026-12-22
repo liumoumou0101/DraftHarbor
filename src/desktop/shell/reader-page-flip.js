@@ -3,8 +3,12 @@
 
     let activeSession = null;
 
+    function deckSheets(deck) {
+        return Array.from(deck.querySelectorAll(':scope > .desktop-reader-page, :scope > .desktop-reader-illustration-pane'));
+    }
+
     function cloneSpread(deck, size) {
-        const pages = Array.from(deck.querySelectorAll(':scope > .desktop-reader-page'))
+        const pages = deckSheets(deck)
             .slice(0, size)
             .map((page) => page.cloneNode(true));
         while (pages.length < size) {
@@ -18,7 +22,7 @@
     }
 
     function pageBounds(deck) {
-        const pages = Array.from(deck.querySelectorAll(':scope > .desktop-reader-page'));
+        const pages = deckSheets(deck);
         if (!pages.length) return null;
         const first = pages[0].getBoundingClientRect();
         const last = pages[pages.length - 1].getBoundingClientRect();
@@ -41,12 +45,13 @@
         const stage = host && host.closest('.desktop-reader-stage');
         if (!PageFlip || !content || !outgoingDeck || !incomingDeck || !host || !stage || !content.contains(incomingDeck)) return false;
 
-        const bounds = pageBounds(incomingDeck);
+        const incomingCount = deckSheets(incomingDeck).length;
+        const outgoingCount = deckSheets(outgoingDeck).length;
+        const spreadSize = incomingDeck.dataset.readerSpread === 'double' || incomingCount > 1 || outgoingCount > 1 ? 2 : 1;
+        const bounds = pageBounds(incomingCount >= spreadSize ? incomingDeck : outgoingDeck);
         const stageBounds = stage.getBoundingClientRect();
         if (!bounds || bounds.pageWidth < 80 || bounds.bottom - bounds.top < 80) return false;
         if (activeSession) activeSession.finish();
-
-        const spreadSize = incomingDeck.dataset.readerSpread === 'double' ? 2 : 1;
         const direction = Number(options.direction) < 0 ? 'previous' : 'next';
         const outgoing = cloneSpread(outgoingDeck, spreadSize);
         const incoming = cloneSpread(incomingDeck, spreadSize);

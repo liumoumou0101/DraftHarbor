@@ -97,6 +97,34 @@ async function importReaderIllustration(dataRoot, input = {}) {
   });
 }
 
+async function updateReaderIllustration(dataRoot, documentIdInput, illustrationIdInput, patch = {}) {
+  const documentId = cleanString(documentIdInput);
+  const illustrationId = cleanString(illustrationIdInput);
+  if (!documentId || !illustrationId) throw new Error('reader illustration documentId and illustrationId are required');
+  const recordPath = paths.readerDocumentIllustrationsPath(dataRoot, documentId);
+  return withLock(recordPath, async () => {
+    const current = await readReaderIllustrations(dataRoot, documentId);
+    const index = current.illustrations.findIndex((item) => item.illustrationId === illustrationId);
+    if (index < 0) throw new Error('reader illustration not found');
+    const existing = current.illustrations[index];
+    const now = new Date().toISOString();
+    const updated = Illustration.createReaderIllustration({
+      ...existing,
+      ...(Object.hasOwn(patch, 'caption') ? { caption: patch.caption } : {}),
+      ...(Object.hasOwn(patch, 'fit') ? { fit: patch.fit } : {}),
+      ...(Object.hasOwn(patch, 'displayWidth') ? { displayWidth: patch.displayWidth } : {}),
+      ...(Object.hasOwn(patch, 'displayHeight') ? { displayHeight: patch.displayHeight } : {}),
+      ...(Object.hasOwn(patch, 'aspectRatio') ? { aspectRatio: patch.aspectRatio } : {}),
+      updatedAt: now
+    });
+    const illustrations = current.illustrations.slice();
+    illustrations[index] = updated;
+    const record = { ...current, updatedAt: now, illustrations };
+    await writeJsonAtomic(recordPath, record);
+    return { record: normalizeRecord(record, documentId), illustration: updated };
+  });
+}
+
 async function deleteReaderIllustration(dataRoot, documentIdInput, illustrationIdInput) {
   const documentId = cleanString(documentIdInput);
   const illustrationId = cleanString(illustrationIdInput);
@@ -137,6 +165,7 @@ module.exports = {
   detectImage,
   readReaderIllustrations,
   importReaderIllustration,
+  updateReaderIllustration,
   deleteReaderIllustration,
   readReaderIllustrationFile
 };

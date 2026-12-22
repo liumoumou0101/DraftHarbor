@@ -3,7 +3,8 @@
         'builtin:default': 'system',
         'builtin:serif': 'serif',
         'builtin:sans': 'sans-serif',
-        'builtin:kai': 'kai'
+        'builtin:kai': 'kai',
+        'builtin:fangsong': 'fangsong'
     });
     let catalog = null;
     let provider = null;
@@ -45,6 +46,26 @@
         }).join('\n');
     }
 
+    function renderWriterFontOptions() {
+        const entries = userEntries();
+        document.querySelectorAll('[data-native-desk-font-family], [data-native-editor-font-family]').forEach((control) => {
+            control.querySelectorAll('option[data-reader-user-font]').forEach((option) => option.remove());
+            entries.forEach((entry) => {
+                const option = document.createElement('option');
+                option.value = entry.fontId;
+                option.textContent = `${entry.displayName}${entry.status === 'missing' ? '（缺失）' : '（自定义）'}`;
+                option.dataset.readerUserFont = 'true';
+                option.dataset.readerFontId = entry.fontId;
+                control.appendChild(option);
+            });
+            const current = window.nativeEditorState?.editorPrefs?.fontFamily;
+            if (current && Array.from(control.options).some((option) => option.value === current)) {
+                control.value = current;
+            }
+        });
+        if (typeof window.applyNativeEditorPrefs === 'function') window.applyNativeEditorPrefs();
+    }
+
     function renderFontOptions() {
         document.querySelectorAll('[data-reader-font-family], [data-reader-quick-font-family]').forEach((control) => {
             control.querySelectorAll('option[data-reader-user-font]').forEach((option) => option.remove());
@@ -65,6 +86,7 @@
             const value = selected ? fontFamilyForEntry(selected) : 'system';
             if (Array.from(control.options).some((option) => option.value === value)) control.value = value;
         });
+        renderWriterFontOptions();
     }
 
     function renderFontManagement() {
@@ -127,6 +149,11 @@
             installFontFaces();
             renderFontOptions();
             renderFontManagement();
+            const builtinCount = (catalog?.entries || []).filter((entry) => entry.sourceKind === 'builtin').length;
+            const userCount = userEntries().length;
+            setFontStatus(userCount
+                ? `字体目录已就绪：内置 ${builtinCount} 款，已导入 ${userCount} 款用户字体。`
+                : `字体目录已就绪：已内置 ${builtinCount} 款默认字体，可在下方字体选择框直接切换或导入本地字体。`);
             if (typeof applyReaderSettings === 'function') applyReaderSettings();
             if (typeof syncReaderSettingsControls === 'function') syncReaderSettingsControls();
             return catalog;
@@ -211,8 +238,26 @@
         loadReaderFontCatalog();
     }
 
+    async function importSharedUserFont(file) {
+        if (!file) return { ok: false, error: '未选择字体文件。' };
+        try {
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const response = await readerApi('/api/reader/fonts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fileName: file.name, bytes: base64(bytes) })
+            });
+            await loadReaderFontCatalog();
+            return { ok: true, entry: response.entry, idempotent: !!response.idempotent };
+        } catch (error) {
+            return { ok: false, error: error.message || String(error) };
+        }
+    }
+
     window.initializeReaderFonts = initializeReaderFonts;
     window.loadReaderFontCatalog = loadReaderFontCatalog;
+    window.importSharedUserFont = importSharedUserFont;
+    window.renderWriterFontOptions = renderWriterFontOptions;
     window.readerFontResolution = readerFontResolution;
     window.readerFontIdForSelection = readerFontIdForSelection;
     window.readerFontFamilyForSelection = readerFontFamilyForSelection;

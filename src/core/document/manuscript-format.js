@@ -16,14 +16,23 @@
         ')': '）'
     };
 
+    const QUOTE_STYLES = ['keep', 'curly', 'corner'];
+    const FORMAT_PRESETS = Object.freeze({
+        webnovel: Object.freeze({ indent: true, blankLines: 1, punctuation: true, unwrap: true, quoteStyle: 'keep' }),
+        book: Object.freeze({ indent: true, blankLines: 0, punctuation: true, unwrap: true, quoteStyle: 'keep' }),
+        modern: Object.freeze({ indent: false, blankLines: 1, punctuation: true, unwrap: true, quoteStyle: 'keep' })
+    });
+
     function defaultOptions(options) {
         const source = options && typeof options === 'object' ? options : {};
         const blankLines = Number(source.blankLines);
+        const quoteStyle = QUOTE_STYLES.includes(source.quoteStyle) ? source.quoteStyle : 'keep';
         return {
             indent: source.indent !== false,
             punctuation: source.punctuation !== false,
             unwrap: source.unwrap !== false,
-            blankLines: blankLines === 1 ? 1 : 0
+            blankLines: blankLines === 1 ? 1 : 0,
+            quoteStyle
         };
     }
 
@@ -52,7 +61,7 @@
 
     function isTerminalLine(line) {
         if (keepUnindented(line)) return true;
-        return /[。！？…—：；」』”）】》]$/.test(line) || /[!?:]$/.test(line);
+        return /[。！？…—：；～~」』”）】》]$/.test(line) || /[!?:]$/.test(line);
     }
 
     function startsNewParagraph(line) {
@@ -83,17 +92,26 @@
         return out;
     }
 
-    function convertQuotes(text) {
+    function convertQuotes(text, quoteStyle) {
         let open = true;
         let out = '';
         for (let i = 0; i < text.length; i += 1) {
             const ch = text[i];
-            if (ch === '"') {
-                out += open ? '“' : '”';
+            if (ch === '\n') {
+                open = true;
+                out += ch;
+            } else if (ch === '"') {
+                if (quoteStyle === 'corner') out += open ? '「' : '」';
+                else out += open ? '“' : '”';
                 open = !open;
             } else {
                 out += ch;
             }
+        }
+        if (quoteStyle === 'curly') {
+            out = out.replace(/「/g, '“').replace(/」/g, '”').replace(/『/g, '‘').replace(/』/g, '’');
+        } else if (quoteStyle === 'corner') {
+            out = out.replace(/“/g, '「').replace(/”/g, '」').replace(/‘/g, '『').replace(/’/g, '』');
         }
         return out;
     }
@@ -125,17 +143,18 @@
             .replace(/[\t\u00a0]+/g, ' ')
             .replace(/ {2,}/g, ' ')
             .replace(/([\u3400-\u9fff\uf900-\ufaff])(?: +([\u3400-\u9fff\uf900-\ufaff]))+/g, (chunk) => chunk.replace(/ /g, ''))
-            .replace(/ +([，。！？、；：）』」”】》「『“（【《])/g, '$1')
-            .replace(/([，。！？、；：（『「“【《]) +(?=[「『“（【《\u3400-\u9fff\uf900-\ufaff])/g, '$1');
+            .replace(/ +([，。！？、；：……—）』」”】》「『“（【《])/g, '$1')
+            .replace(/([，。！？、；：……—（『「“【《]) +(?=[「『“（【《\u3400-\u9fff\uf900-\ufaff])/g, '$1');
     }
 
-    function normalizePunctuation(text) {
+    function normalizePunctuation(text, quoteStyle) {
         return mapOutsideUrls(text, (chunk) => tidySpaces(
             convertHalfwidthPunct(
                 convertQuotes(
                     chunk
                         .replace(/(?:\.{3,}|。{3,}|…+)/g, '……')
-                        .replace(/-{2,}/g, '——')
+                        .replace(/(?:-{2,}|—{3,})/g, '——'),
+                    quoteStyle
                 )
             )
         ));
@@ -187,7 +206,8 @@
         let next = original
             .replace(/\uFEFF|\u200B|\u200C|\u200D|\u2060/g, '')
             .replace(/\r\n|\r/g, '\n');
-        if (opts.punctuation) next = normalizePunctuation(next);
+        if (opts.punctuation) next = normalizePunctuation(next, opts.quoteStyle);
+        else if (opts.quoteStyle !== 'keep') next = mapOutsideUrls(next, (chunk) => convertQuotes(chunk, opts.quoteStyle));
 
         const lines = next.split('\n').map((line) => line.replace(/^[\s\u3000]+|[\s\u3000]+$/g, ''));
         const paragraphs = collectParagraphs(lines, opts.unwrap).filter(Boolean);
@@ -205,6 +225,7 @@
 
     return {
         INDENT,
+        FORMAT_PRESETS,
         formatManuscript
     };
 });

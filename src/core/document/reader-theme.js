@@ -33,28 +33,28 @@
     ]);
     const TOKEN_KEYS = Object.freeze([...CORE_TOKEN_KEYS, ...SHELL_TOKEN_KEYS]);
     const PAPER_TOKENS = Object.freeze({
-        environment: '#d2c8b8', page: '#f1eadb', text: '#2c2822', mutedText: '#6e665b',
-        control: '#e7dece', controlText: '#2c2822', material: '#e8dfd0', effect: '#6a6154',
-        chrome: '#e4dccf', line: '#c9bfae', lineStrong: '#b4a894', accent: '#6f6a4e',
-        accentText: '#f1eadb', danger: '#a35348', warning: '#9a7040'
+        environment: '#e4dfd5', page: '#faf7f0', text: '#24211c', mutedText: '#6a6358',
+        control: '#ede8de', controlText: '#24211c', material: '#f1ece2', effect: '#5c5346',
+        chrome: '#f2eee6', line: '#d8d1c4', lineStrong: '#bfb6a5', accent: '#635c40',
+        accentText: '#faf7f0', danger: '#a3483e', warning: '#8c6430'
     });
     const LAMP_TOKENS = Object.freeze({
-        environment: '#c4b396', page: '#f3e6c6', text: '#3a2e1c', mutedText: '#6f5c3d',
-        control: '#ead9b0', controlText: '#3a2e1c', material: '#ebdbb4', effect: '#7a6238',
-        chrome: '#e6d5ab', line: '#cbb892', lineStrong: '#b49d72', accent: '#7a6238',
-        accentText: '#f3e6c6', danger: '#a35348', warning: '#8a6828'
+        environment: '#d5c6aa', page: '#f6ebd2', text: '#342818', mutedText: '#6c5a3e',
+        control: '#ecdcb8', controlText: '#342818', material: '#efe1c0', effect: '#6b532e',
+        chrome: '#efe3c6', line: '#d2c09a', lineStrong: '#b8a074', accent: '#735931',
+        accentText: '#f6ebd2', danger: '#a35348', warning: '#8a6828'
     });
     const INK_TOKENS = Object.freeze({
-        environment: '#26251f', page: '#2f2d27', text: '#e5ded0', mutedText: '#b9ae9d',
-        control: '#3a3730', controlText: '#e5ded0', material: '#343129', effect: '#000000',
-        chrome: '#2c2a24', line: '#454138', lineStrong: '#5a554a', accent: '#b0b98a',
-        accentText: '#26251f', danger: '#d17872', warning: '#d0a45e'
+        environment: '#1b1b18', page: '#262521', text: '#e6e0d4', mutedText: '#a89f90',
+        control: '#32302a', controlText: '#e6e0d4', material: '#2c2a24', effect: '#000000',
+        chrome: '#22211d', line: '#3d3a33', lineStrong: '#524e44', accent: '#b8c18e',
+        accentText: '#1e1d19', danger: '#d17872', warning: '#d0a45e'
     });
     const OLED_TOKENS = Object.freeze({
-        environment: '#000000', page: '#070707', text: '#e6e1d6', mutedText: '#b8b2a6',
-        control: '#161616', controlText: '#e6e1d6', material: '#101010', effect: '#000000',
-        chrome: '#0c0c0c', line: '#2a2a2a', lineStrong: '#3d3d3d', accent: '#c4c1a8',
-        accentText: '#111111', danger: '#d17872', warning: '#d0a45e'
+        environment: '#000000', page: '#0a0a0a', text: '#e8e3d8', mutedText: '#b5afa2',
+        control: '#171717', controlText: '#e8e3d8', material: '#121212', effect: '#000000',
+        chrome: '#0b0b0b', line: '#282828', lineStrong: '#3e3e3e', accent: '#c8c5ab',
+        accentText: '#0f0f0f', danger: '#d17872', warning: '#d0a45e'
     });
     const BUILTIN_TOKENS = Object.freeze({
         paper: PAPER_TOKENS,

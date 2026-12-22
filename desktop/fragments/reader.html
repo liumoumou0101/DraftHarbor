@@ -36,8 +36,9 @@
                                     <select class="desktop-reader-sr-only" data-reader-quick-theme tabindex="-1" aria-hidden="true">
                                         <option value="paper">书页</option><option value="lamp">灯下</option><option value="ink">墨夜</option><option value="oled">夜黑</option>
                                     </select>
-                                    <select class="desktop-reader-sr-only" data-reader-quick-font-family tabindex="-1" aria-hidden="true">
-                                        <option value="system">系统字</option><option value="serif">衬线</option><option value="sans-serif">黑体</option><option value="kai">楷体</option>
+                                    <p class="desktop-reader-field-label">字体</p>
+                                    <select class="desktop-reader-quick-select" data-reader-quick-font-family aria-label="快捷字体">
+                                        <option value="system">系统默认</option><option value="serif">思源宋体（内置）</option><option value="kai">霞鹜文楷 · 屏幕版（内置）</option><option value="sans-serif">思源黑体 · 可变（内置）</option><option value="fangsong">朱雀仿宋（内置）</option>
                                     </select>
                                     <p class="desktop-reader-field-label">布局</p>
                                     <div class="desktop-reader-chip-row" data-reader-layout-chips role="group" aria-label="快捷布局">
@@ -46,12 +47,17 @@
                                     <select class="desktop-reader-sr-only" data-reader-quick-layout tabindex="-1" aria-hidden="true">
                                         <option value="auto" selected>自动</option><option value="flow">连续</option><option value="single-page">单页</option><option value="double-page">双页</option><option value="illustrated">带图</option>
                                     </select>
+                                    <p class="desktop-reader-field-label">插图排版</p>
+                                    <div class="desktop-reader-chip-row" data-reader-illustration-style-chips role="group" aria-label="插图排版方式">
+                                        <button type="button" class="desktop-reader-text-chip" data-reader-illustration-style-chip="spread" aria-pressed="true">对页画册</button><button type="button" class="desktop-reader-text-chip" data-reader-illustration-style-chip="inline" aria-pressed="false">文内穿插</button>
+                                    </div>
                                     <p class="desktop-reader-field-label">翻页效果</p>
                                     <div class="desktop-reader-chip-row" data-reader-transition-chips role="group" aria-label="翻页效果">
                                         <button type="button" class="desktop-reader-text-chip" data-reader-transition-chip="fade" aria-pressed="true">淡入</button><button type="button" class="desktop-reader-text-chip" data-reader-transition-chip="slide" aria-pressed="false">滑动</button><button type="button" class="desktop-reader-text-chip" data-reader-transition-chip="cover" aria-pressed="false">覆盖</button><button type="button" class="desktop-reader-text-chip" data-reader-transition-chip="curl" aria-pressed="false">仿真</button><button type="button" class="desktop-reader-text-chip" data-reader-transition-chip="none" aria-pressed="false">无</button>
                                     </div>
                                     <div class="desktop-reader-quick-menu-actions">
                                     <button class="desktop-reader-tool" type="button" data-reader-illustration-add disabled>配图</button>
+                                    <button class="desktop-reader-tool" type="button" data-reader-illustration-gallery-open disabled>图集</button>
                                     <input type="file" data-reader-illustration-file accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
                                     <button class="desktop-reader-tool" type="button" data-reader-tts-toggle aria-pressed="false" disabled>朗读</button>
                                     <button class="desktop-reader-tool" type="button" data-reader-tts-stop hidden disabled>停止</button>
@@ -71,11 +77,15 @@
                             <div class="desktop-reader-empty">
                                 <p class="desktop-section-kicker">DraftHarbor Reader</p>
                                 <h3>让正文成为唯一焦点</h3>
-                                <p>从书库选择已导入文档，或打开左侧面板导入 txt / md 文件。</p>
-                                <button class="desktop-primary-action" type="button" data-reader-empty-library>打开书库</button>
+                                <p>选择最近阅读的书籍继续，或导入本地 txt / md 文本开启沉浸书页模式。</p>
+                                <div class="desktop-reader-empty-actions">
+                                    <button class="desktop-primary-action" type="button" data-reader-empty-library>打开书库</button>
+                                    <button class="desktop-reader-tool" type="button" data-reader-empty-import>导入本地文件</button>
+                                </div>
+                                <div class="desktop-reader-empty-recent" data-reader-empty-recent hidden></div>
                             </div>
                         </div>
-                        <div class="desktop-reader-illustration-compact" data-reader-illustration-compact data-reader-illustration-input hidden><button class="desktop-reader-tool" type="button" data-reader-illustration-view>查看配图</button><button class="desktop-reader-tool" type="button" data-reader-illustration-compact-add>添加配图</button></div>
+                        <div class="desktop-reader-illustration-compact" data-reader-illustration-compact data-reader-illustration-input hidden><button class="desktop-reader-tool" type="button" data-reader-illustration-view>查看配图</button><button class="desktop-reader-tool" type="button" data-reader-illustration-compact-add>添加配图</button><button class="desktop-reader-tool" type="button" data-reader-illustration-compact-gallery hidden>图集</button></div>
                         <div class="desktop-reader-page-flip-host" data-reader-page-flip-host data-reader-page-flip-engine="st-page-flip" data-reader-page-flip-state="idle" aria-hidden="true" inert hidden></div>
 
                         <footer class="desktop-reader-bottombar" data-reader-bottombar>
@@ -223,7 +233,7 @@
                             </section>
                             <section class="desktop-reader-settings-section" data-reader-studio-section="typography" aria-labelledby="reader-typography-title">
                             <h3 id="reader-typography-title">排版</h3>
-                            <label><span>字体</span><select data-reader-font-family><option value="system">系统默认</option><option value="serif">宋体 / 衬线</option><option value="sans-serif">黑体 / 无衬线</option><option value="kai">楷体</option></select></label>
+                            <label><span>字体</span><select data-reader-font-family><option value="system">系统默认</option><option value="serif">思源宋体（内置）</option><option value="kai">霞鹜文楷 · 屏幕版（内置）</option><option value="sans-serif">思源黑体 · 可变（内置）</option><option value="fangsong">朱雀仿宋（内置）</option></select></label>
                             <p class="desktop-reader-hint" data-reader-font-status aria-live="polite">使用系统字体栈</p>
                             <label><span>字号 <output data-reader-value-for="font-size">18 px</output></span><input type="range" data-reader-font-size min="15" max="26" step="1"></label>
                             <label><span>行距 <output data-reader-value-for="line-height">1.8</output></span><input type="range" data-reader-line-height min="1.45" max="2.2" step="0.05"></label>
@@ -238,7 +248,8 @@
                             <section class="desktop-reader-settings-section" data-reader-studio-section="page" aria-labelledby="reader-page-title" hidden>
                             <h3 id="reader-page-title">页面</h3>
                             <label><span>布局</span><select data-reader-layout-mode aria-describedby="reader-layout-hint"><option value="auto" selected>自动</option><option value="flow">连续阅读</option><option value="single-page">单页</option><option value="double-page">双页</option><option value="illustrated">带图阅读</option></select></label>
-                            <p class="desktop-reader-hint" id="reader-layout-hint">自动模式根据窗口、字号和页边距选择单页或双页。带图模式左文右图，配图关联添加时的正文范围；没有配图时正文居中，空间不足时可打开大图查看。</p>
+                            <label><span>插图排版</span><select data-reader-illustration-style><option value="spread">对页画册（左文右图，无图自动双页）</option><option value="inline">文内穿插（图文混排）</option></select></label>
+                            <p class="desktop-reader-hint" id="reader-layout-hint">带图模式支持「对页画册」（有图左文右图、无图自动双页）与「文内穿插」（图片嵌在段落之间），并支持 Ctrl+V 粘贴或拖拽配图。</p>
                             <h3 id="reader-status-title">状态栏</h3>
                             <label><span>显示方式</span><select data-reader-status-bar-mode><option value="auto">自动</option><option value="visible">始终显示</option><option value="hidden">隐藏</option></select></label>
                             <div class="desktop-reader-status-fields" role="group" aria-labelledby="reader-status-fields-label">

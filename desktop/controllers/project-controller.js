@@ -234,7 +234,9 @@ function createController(dependencies) {
       payload.filesystemSavedAt = new Date().toISOString();
       payload.filesystemSaveVersion = 1;
       const normalizedProject = legacySnapshotToProject(payload);
-      const saved = await projectService.saveProject(dataRoot, normalizedProject, { expectedWriterRevision: payload.writerRevision || undefined });
+      const versionReasons = ['autosave', 'manual', 'ai-adopt', 'version-restore', 'switch-project', 'export', 'directive-stack'];
+      const historySource = versionReasons.includes(payload.versionReason) ? payload.versionReason : 'edit';
+      const saved = await projectService.saveProject(dataRoot, normalizedProject, { expectedWriterRevision: payload.writerRevision || undefined, history: { source: historySource } });
       const relativePath = path.relative(projectsRoot(dataRoot), saved.projectPath).replace(/\\/g, '/');
       jsonResponse(response, 200, {
         ok: true,
@@ -246,7 +248,9 @@ function createController(dependencies) {
         projectSaveLocation: projectsDir
       });
     } catch (error) {
-      jsonResponse(response, error.name === 'ProjectConflictError' ? 409 : 500, { ok: false, error: error.message });
+      const requestedStatus = Number(error.status || error.statusCode);
+      const status = error.name === 'ProjectConflictError' ? 409 : [400, 404, 409, 413, 507].includes(requestedStatus) ? requestedStatus : 500;
+      jsonResponse(response, status, { ok: false, error: error.message, code: error.code });
     }
     return true;
   }

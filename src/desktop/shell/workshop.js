@@ -334,6 +334,65 @@
         renderContextStrip();
     }
 
+    function renderWorkshopReasoning(item, message) {
+        if (message.role !== 'assistant') return;
+        const run = message.meta?.workshopAgent;
+        const state = run?.reasoningSummary || message.meta?.reasoningSummary;
+        const text = typeof state?.text === 'string' ? state.text : '';
+        const phase = run && !['running', 'applying'].includes(run.status) ? run.status : state?.status;
+        const running = !!state && (phase === 'waiting' || phase === 'streaming' || phase === 'running');
+        let panel = item.querySelector('[data-workshop-reasoning]');
+        if (!panel) {
+            panel = document.createElement('details');
+            panel.dataset.workshopReasoning = '';
+            panel.className = 'desktop-workshop-reasoning';
+            const heading = document.createElement('summary');
+            heading.textContent = '模型思考摘要';
+            const status = document.createElement('p');
+            status.dataset.workshopReasoningStatus = '';
+            const model = document.createElement('p');
+            model.dataset.workshopReasoningModel = '';
+            const content = document.createElement('pre');
+            content.tabIndex = 0;
+            content.setAttribute('aria-label', '模型思考摘要');
+            panel.append(heading, model, status, content);
+            item.querySelector('.desktop-workshop-message-body').insertBefore(panel, item.querySelector('[data-workshop-agent-result]'));
+            panel.open = running || run?.status === 'running';
+        }
+        const content = panel.querySelector('pre');
+        const identity = panel.querySelector('[data-workshop-reasoning-model]');
+        identity.textContent = state?.model ? `生成模型：${[state.provider, state.model].filter(Boolean).join(' · ')}` : '生成模型未记录';
+        if (content.textContent !== text) {
+            const scrollTop = content.scrollTop;
+            const selection = window.getSelection();
+            const reading = selection && !selection.isCollapsed && content.contains(selection.anchorNode);
+            const follow = !reading && content.scrollHeight - content.clientHeight - scrollTop < 48;
+            if (content.firstChild && content.childNodes.length === 1 && text.startsWith(content.textContent)) {
+                content.firstChild.appendData(text.slice(content.textContent.length));
+            } else content.textContent = text;
+            content.scrollTop = follow ? content.scrollHeight : scrollTop;
+        }
+        content.hidden = !text;
+        const status = panel.querySelector('[data-workshop-reasoning-status]');
+        status.textContent = !state ? '此记录未保存模型思考摘要。' : text
+            ? running ? '正在接收模型返回的摘要…' : ['cancelled', 'failed', 'expired'].includes(phase)
+                ? '生成已中断，已保留收到的摘要。' : '服务商返回的摘要，供核对提示词效果。'
+            : running ? '等待模型返回摘要…' : '本次模型未返回可展示的思考摘要。';
+        let copy = panel.querySelector('[data-workshop-reasoning-copy]');
+        if (text && !copy) {
+            copy = document.createElement('button');
+            copy.type = 'button';
+            copy.dataset.workshopReasoningCopy = '';
+            copy.className = 'desktop-secondary-action';
+            copy.textContent = '复制摘要';
+            copy.addEventListener('click', async () => {
+                try { await navigator.clipboard.writeText(content.textContent); copy.textContent = '已复制'; }
+                catch { copy.textContent = '复制失败，请选中文字复制'; }
+            });
+            panel.append(copy);
+        } else if (!text && copy) copy.remove();
+    }
+
     function renderWorkshopMessages() {
         const { messages } = workshopElements();
         if (!messages) return;
@@ -378,6 +437,7 @@
                 else content.textContent = text;
             }
             if (window.WorkshopAgent) window.WorkshopAgent.renderMessage(item, message);
+            renderWorkshopReasoning(item, message);
             if (window.Companion) window.Companion.renderArtifacts(item, message);
         }
         existing.forEach(item => item.remove());
@@ -496,7 +556,7 @@
         const run = { ...captured, controller: new AbortController(), cancelled: false };
         workshopSessionState.chat = run;
         const userMessage = window.DraftHarborWorkshopSchema.createWorkshopMessage({ role: 'user', content: text });
-        const assistantMessage = window.DraftHarborWorkshopSchema.createWorkshopMessage({ role: 'assistant', content: '' });
+        const assistantMessage = window.DraftHarborWorkshopSchema.createWorkshopMessage({ role: 'assistant', content: '', meta: { reasoningSummary: { text: '', status: 'waiting', truncated: false } } });
         session.messages = [...(session.messages || []), userMessage, assistantMessage];
         session.updatedAt = new Date().toISOString();
         rememberWorkshopInput('');
@@ -523,6 +583,19 @@
             }
             await streamDesktopGeneration(prompt, (token, meta) => {
                 if (run.cancelled || !isCurrentWorkshopSession(captured)) return;
+                if (meta?.type === 'reasoning') {
+                    if (typeof token !== 'string' || !token) return;
+                    const summary = assistantMessage.meta.reasoningSummary;
+                    if (!summary.truncated) {
+                        const marker = '\n[摘要过长，已截断]';
+                        const text = summary.text + token;
+                        summary.truncated = text.length > 100000;
+                        summary.text = summary.truncated ? text.slice(0, 100000 - marker.length) + marker : text;
+                    }
+                    summary.status = 'streaming';
+                    renderWorkshopMessages();
+                    return;
+                }
                 if (meta && meta.type && meta.type !== 'content') return;
                 assistantMessage.content += token;
                 renderWorkshopMessages();
@@ -541,9 +614,11 @@
                     }
                     : null
             }));
+            assistantMessage.meta.reasoningSummary.status = run.cancelled ? 'cancelled' : assistantMessage.meta.reasoningSummary.text ? 'completed' : 'not-returned';
             await saveWorkshopSession(session, captured);
             if (isCurrentWorkshopSession(captured)) setWorkshopStatus(run.cancelled ? '讨论已停止' : '对话已保存', 'ok');
         } catch (error) {
+            assistantMessage.meta.reasoningSummary.status = run.cancelled ? 'cancelled' : 'failed';
             assistantMessage.meta = { ...assistantMessage.meta, error: run.cancelled ? '已停止' : String(error.message || error) };
             if (!assistantMessage.content) assistantMessage.content = run.cancelled ? '讨论已停止。' : `生成失败：${error.message || error}`;
             assistantMessage.isError = !run.cancelled;
@@ -630,6 +705,10 @@
         const message = selectedAssistantMessage();
         const elements = nativeEditorElements();
         if (!message || !elements.editor) return;
+        if (window.NativeRevisionBatches?.isEditorLocked()) {
+            setWorkshopStatus('请先停止本组修订，再插入正文。', 'info');
+            return;
+        }
         if (!window.confirm('把这条回复追加到当前场景正文？尚未保存。')) return;
         elements.editor.value = elements.editor.value ? `${elements.editor.value}\n\n${message.content}` : message.content;
         flushNativeEditorFields();
@@ -792,6 +871,8 @@
             const run = workshopSessionState.chat;
             if (!run) return;
             run.cancelled = true;
+            const summary = run.session?.messages?.at(-1)?.meta?.reasoningSummary;
+            if (summary) summary.status = 'cancelled';
             run.controller.abort();
             workshopSessionState.chat = null;
             workshopState.generating = false;

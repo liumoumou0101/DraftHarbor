@@ -1,0 +1,80 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const projects = require('../desktop/services/project-service');
+const { projectToLegacySnapshot } = require('../desktop/services/project-snapshot-adapter');
+const { startDesktopServers } = require('../desktop/local-server');
+
+(async () => {
+    const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'draftharbor-version-api-'));
+    let servers;
+    try {
+        const initial = { id: 'version-book', title: '初稿书名', chapters: [{ id: 'chapter', title: '第一章', order: 0 }], scenes: [{ id: 'one', chapterId: 'chapter', title: '第一场', content: '初稿。\r\n\n保留🙂与空白。', order: 0 }, { id: 'two', chapterId: 'chapter', title: '第二场', content: '另一场初稿。', order: 1 }] };
+        await projects.createProject(dataRoot, initial);
+        servers = await startDesktopServers({ appRoot: path.resolve(__dirname, '..'), dataRoot });
+        const request = async (route = '', body, method) => {
+            const response = await fetch(servers.appUrl + '/api/manuscript-versions' + route, body ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+            return { status: response.status, ...(await response.json()) };
+        };
+        const timeline = (projectId = initial.id) => request('?projectId=' + projectId);
+        const change = async updater => { const { project } = await projects.openProject(dataRoot, initial.id); updater(project); return (await projects.saveProject(dataRoot, project, { history: { source: 'manual' } })).project; };
+        const first = await timeline();
+        assert.equal(first.status, 200); assert.equal(first.versions.length, 1);
+        const baseline = first.versions[0].id;
+        await request('/metadata', { projectId: initial.id, versionId: baseline, name: '最初的完整稿', pinned: true });
+        await change(p => { p.scenes[0].content = '第一次修改。'; });
+        await change(p => { p.scenes[1].content = '第二场新的修改。'; });
+        const current = await change(p => { p.title = '迭代后的书名'; p.scenes[0].content = '再次修改后的正文。'; p.scenes.push({ id: 'three', chapterId: 'chapter', title: '新增场景', content: '后来增加。', order: 2 }); });
+        const beforeRestore = await timeline();
+        const preview = await request('/preview?' + new URLSearchParams({ projectId: initial.id, versionId: baseline, scope: 'project', sceneId: 'one' }));
+        assert.equal(preview.selected.oldText, initial.scenes[0].content);
+        assert.equal(preview.selected.currentText, current.scenes[0].content);
+        assert.equal(preview.scenes.find(s => s.id === 'three').change, 'added');
+        const restoredScene = await request('/restore', { projectId: initial.id, versionId: baseline, scope: 'scene', sceneId: 'one', expectedWriterRevision: preview.currentRevision });
+        assert.equal(restoredScene.status, 200);
+        assert.equal(restoredScene.project.sceneContents.one, initial.scenes[0].content);
+        assert.equal(restoredScene.project.sceneContents.two, '第二场新的修改。');
+        assert.equal(restoredScene.project.project.name, '迭代后的书名');
+        assert.ok(restoredScene.protectedVersionId);
+        const back = await request('/restore', { projectId: initial.id, versionId: restoredScene.protectedVersionId, scope: 'project', expectedWriterRevision: restoredScene.writerRevision });
+        assert.equal(back.status, 200); assert.equal(back.project.sceneContents.one, current.scenes[0].content);
+        const stale = await request('/restore', { projectId: initial.id, versionId: baseline, scope: 'project', expectedWriterRevision: beforeRestore.currentRevision });
+        assert.equal(stale.status, 409); assert.equal(stale.code, 'history_revision_conflict');
+        const whole = await request('/restore', { projectId: initial.id, versionId: baseline, scope: 'project', expectedWriterRevision: back.writerRevision });
+        assert.equal(whole.status, 200); assert.equal(whole.project.sceneContents.one, initial.scenes[0].content);
+        assert.equal(whole.project.sceneContents.three, undefined);
+        assert.equal(whole.project.project.name, initial.title);
+        const count = (await timeline()).storage.versionCount;
+        await change(p => { p.updatedAt = '2099-01-01T00:00:00.000Z'; p.promptHistory.push({ id: 'metadata-only', promptText: '不属于正文版本' }); });
+        assert.equal((await timeline()).storage.versionCount, count, 'metadata-only changes do not inflate history');
+
+        await request('/settings', { projectId: initial.id, quotaBytes: 4 * 1024 * 1024, maxVersions: 10 });
+        for (let i = 0; i < 24; i++) await change(p => { p.scenes[0].content = `保留第 ${i} 次持久修改。`; });
+        const rolling = await timeline();
+        assert.ok(rolling.storage.versionCount <= 10);
+        assert.ok(rolling.versions.some(v => v.id === baseline && v.pinned), 'pinned oldest version survives pruning');
+        assert.ok(rolling.storage.usedBytes <= rolling.storage.quotaBytes);
+        assert.ok((await request('/preview?' + new URLSearchParams({ projectId: initial.id, versionId: baseline, scope: 'scene', sceneId: 'one' }))).selected.oldText.includes('🙂'));
+        const pinned = rolling.versions.filter(v => !v.pinned);
+        for (const v of pinned) await request('/metadata', { projectId: initial.id, versionId: v.id, pinned: true });
+        const stable = (await projects.openProject(dataRoot, initial.id)).project;
+        const blocked = structuredClone(stable); blocked.scenes[0].content = '不能无版本地写入。';
+        const response = await fetch(servers.appUrl + '/api/save-project', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...projectToLegacySnapshot(blocked), versionReason: 'manual' }) });
+        const failed = await response.json();
+        assert.equal(response.status, 507); assert.equal(failed.code, 'history_quota_blocked');
+        const afterFailure = (await projects.openProject(dataRoot, initial.id)).project;
+        assert.equal(afterFailure.scenes[0].content, stable.scenes[0].content, 'quota failure preserves the live manuscript');
+        await servers.close();
+        servers = await startDesktopServers({ appRoot: path.resolve(__dirname, '..'), dataRoot });
+        const reopened = await timeline();
+        assert.equal(reopened.versions.find(v => v.id === baseline).name, '最初的完整稿');
+        assert.equal(reopened.storage.versionCount, rolling.storage.versionCount);
+        console.log('Manuscript version HTTP integration passed: full snapshots, both scopes, protected return, pins/pruning, no-change dedup, restart and quota refusal.');
+    } finally {
+        if (servers) await servers.close();
+        assert.equal(path.dirname(path.resolve(dataRoot)), path.resolve(os.tmpdir()));
+        assert.ok(path.basename(dataRoot).startsWith('draftharbor-version-api-'));
+        await fs.rm(dataRoot, { recursive: true, force: true });
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });

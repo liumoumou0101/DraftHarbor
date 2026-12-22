@@ -95,11 +95,12 @@ async function waitForSettledFlow(page) {
         assert.strictEqual(await emptyPageAdd.isVisible(), true, 'wide pages without images must expose the right-side add entry');
         assert.strictEqual(await emptyPageAdd.isEnabled(), true);
         assert.strictEqual(await page.locator('[data-reader-illustration-view]').isVisible(), false, 'an empty page should offer adding rather than an unavailable viewer');
+        assert.strictEqual(await page.locator('[data-reader-content] > .desktop-reader-page-deck > .desktop-reader-page').count(), 2, 'empty wide pages in illustrated mode should default to a double-page spread');
         await page.locator('[data-reader-content]').focus();
         const emptyPageIndex = await page.evaluate(() => readerState.pageIndex);
         const nextTouchArea = await page.locator('[data-reader-touch-next]').boundingBox();
         await page.mouse.click(nextTouchArea.x + nextTouchArea.width / 2, nextTouchArea.y + nextTouchArea.height / 2);
-        await page.waitForFunction(index => readerState.pageIndex === index + 1, emptyPageIndex, { timeout: 3000 });
+        await page.waitForFunction(index => readerState.pageIndex === index + 2, emptyPageIndex, { timeout: 3000 });
         await page.evaluate(start => renderReaderReading({ locator: createReaderLocatorAt(start.blockId, start.offset) }), firstPageRange.start);
         const [imagePicker] = await Promise.all([page.waitForEvent('filechooser'), emptyPageAdd.click()]);
         await imagePicker.setFiles(imageFiles(5));

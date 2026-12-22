@@ -659,6 +659,7 @@
     }
 
     function nativeRewritePreviewPending() {
+        if (window.NativeRevisionBatches?.target()) return true;
         const generation = nativeEditorState.generation || {};
         return (generation.task === 'rewrite' || generation.task === 'regenerate-selection')
             && !!(generation.text || generation.inProgress);
@@ -813,6 +814,125 @@
         }
     }
 
+    function renderRevisionCompendiumEntry(entry) {
+        if (!entry) return '';
+        const title = entry.title || (entry.id ? `资料 ${entry.id}` : '未命名资料');
+        const body = entry.body || entry.content || entry.description || '';
+        const schema = window.DraftHarborCompendiumSchema;
+        const profileLines = entry.type === 'character' && entry.characterProfile
+            && schema && typeof schema.characterProfileLines === 'function'
+            ? schema.characterProfileLines(entry)
+            : [];
+        const profileBlock = profileLines.length ? `[${title} 结构化约束]\n${profileLines.join('\n')}` : '';
+        return [`-- ${title} --`, entry.summary, body, profileBlock].filter(Boolean).join('\n');
+    }
+
+    function buildNativeRevisionContextSections(scene, focusText, options = {}) {
+        const snapshot = nativeEditorState.snapshot;
+        if (!scene || !snapshot) return [];
+        const sections = [];
+        const chapter = typeof currentNativeChapter === 'function'
+            ? currentNativeChapter(scene)
+            : (snapshot.chapters || []).find((item) => item.id === scene.chapterId);
+        const pov = scene.povCharacter || scene.pov || '';
+        const tenseLabel = scene.tense === 'present' ? '现在时' : scene.tense === 'past' ? '过去时' : '';
+        const metaLines = [
+            chapter && chapter.title ? `章节：${chapter.title}` : '',
+            scene.title ? `场景：${scene.title}` : '',
+            pov ? `视角人物：${pov}` : '',
+            tenseLabel ? `叙事时态：${tenseLabel}` : '',
+            chapter && chapter.summary && !chapter.summaryStale ? `章节摘要：${chapter.summary}` : '',
+            scene.summary && !scene.summaryStale ? `场景摘要：${scene.summary}` : ''
+        ].filter(Boolean);
+        if (metaLines.length) {
+            sections.push(`场景设定与视角：\n${metaLines.join('\n')}`);
+        }
+
+        const ctxState = nativeEditorState.context || {};
+        const compendiumIds = Array.isArray(ctxState.compendiumIds) ? ctxState.compendiumIds : [];
+        const compendiumTags = Array.isArray(ctxState.compendiumTags) ? ctxState.compendiumTags : [];
+        const chapterModes = ctxState.chapterModes || {};
+        const sceneModes = ctxState.sceneModes || {};
+        const recentSceneLimit = Number(options.recentSceneLimit) || 4;
+        const maxChars = Number(options.maxChars) || 4500;
+        const readSceneText = (id) => (typeof nativeSceneContent === 'function'
+            ? nativeSceneContent(id)
+            : String((snapshot.sceneContents && snapshot.sceneContents[id]) || ''));
+
+        const resolver = window.DraftHarborContextResolver;
+        const resolved = resolver && typeof resolver.resolveContext === 'function'
+            ? resolver.resolveContext({
+                project: { ...snapshot, currentSceneId: scene.id },
+                beat: focusText || '',
+                selection: {
+                    currentSceneId: scene.id,
+                    povCharacter: pov,
+                    sceneCharacters: scene.characters || scene.participants,
+                    compendiumIds,
+                    compendiumTags,
+                    recentSceneLimit,
+                    maxChars
+                }
+            })
+            : {
+                compendiumEntries: (snapshot.compendium || []).filter((entry) => entry && (entry.alwaysInContext || (entry.contextPolicy && entry.contextPolicy.mode === 'always'))),
+                sceneSummaries: []
+            };
+
+        const compendiumMap = new Map((resolved.compendiumEntries || []).map((entry) => [entry.id, entry]));
+        (snapshot.compendium || []).forEach((entry) => {
+            if (!entry) return;
+            if (compendiumIds.includes(entry.id)) compendiumMap.set(entry.id, entry);
+            const tags = Array.isArray(entry.tags) ? entry.tags.map((tag) => String(tag || '').trim()).filter(Boolean) : [];
+            if (tags.some((tag) => compendiumTags.includes(tag))) compendiumMap.set(entry.id, entry);
+        });
+        const compendiumBlocks = Array.from(compendiumMap.values()).map(renderRevisionCompendiumEntry).filter(Boolean);
+        if (compendiumBlocks.length) {
+            sections.push(`参考资料（人物/世界观/设定，改写时请严格保持一致）：\n\n${compendiumBlocks.join('\n\n')}`);
+        }
+
+        const sceneSummaryMap = new Map((resolved.sceneSummaries || []).map((item) => [item.title, item]));
+        Object.entries(chapterModes).forEach(([chapterId, mode]) => {
+            if (!mode) return;
+            const refChapter = (snapshot.chapters || []).find((item) => item.id === chapterId);
+            if (!refChapter) return;
+            const chapterScenes = (snapshot.scenes || [])
+                .filter((item) => item.chapterId === chapterId && item.id !== scene.id)
+                .sort((a, b) => (a.order || 0) - (b.order || 0));
+            const summary = mode === 'full'
+                ? chapterScenes.map((item) => `${item.title || '未命名场景'}\n${readSceneText(item.id)}`).join('\n\n')
+                : ((!refChapter.summaryStale && refChapter.summary) || chapterScenes.map((item) => `${item.title || '未命名场景'}：${(!item.summaryStale && item.summary) || readSceneText(item.id).slice(0, 600)}`).join('\n'));
+            if (summary.trim()) {
+                sceneSummaryMap.set(refChapter.title || refChapter.id, {
+                    title: refChapter.title || '未命名章节',
+                    summary
+                });
+            }
+        });
+        Object.entries(sceneModes).forEach(([refSceneId, mode]) => {
+            if (!mode) return;
+            const referenced = (snapshot.scenes || []).find((item) => item.id === refSceneId);
+            if (!referenced || referenced.id === scene.id) return;
+            const summary = mode === 'full'
+                ? readSceneText(referenced.id)
+                : ((!referenced.summaryStale && referenced.summary) || readSceneText(referenced.id).slice(0, 600));
+            if (summary.trim()) {
+                sceneSummaryMap.set(referenced.title || referenced.id, {
+                    title: referenced.title || '未命名场景',
+                    summary
+                });
+            }
+        });
+        const summaryBlocks = Array.from(sceneSummaryMap.values())
+            .filter((item) => item && item.summary)
+            .map((item) => `-- ${item.title || '未命名场景'} --\n${item.summary}`);
+        if (summaryBlocks.length) {
+            sections.push(`前情与引用场景：\n\n${summaryBlocks.join('\n\n')}`);
+        }
+
+        return sections;
+    }
+
     function buildNativeRewritePrompt() {
         const elements = nativeEditorElements();
         const scene = currentNativeScene();
@@ -828,23 +948,26 @@
         const instruction = rewriteInstructionText();
         const avoidance = nativeAvoidanceInstruction();
         const contextChars = nativeRewriteContextChars();
+        const contextSections = buildNativeRevisionContextSections(
+            scene,
+            [instruction, selectedText].filter(Boolean).join('\n\n'),
+            { maxChars: 4500, recentSceneLimit: 4 }
+        );
         return {
             messages: [
                 {
                     role: 'system',
-                    content: ['你是小说编辑助手。只输出改写后的正文，不要解释，不要加标题。', avoidance].filter(Boolean).join('\n\n')
+                    content: ['你是小说编辑助手。只输出改写后的正文，不要解释，不要加标题。保持人物性格、设定事实、叙事视角与前后文连续性一致。', avoidance].filter(Boolean).join('\n\n')
                 },
                 {
                     role: 'user',
                     content: [
                         `改写要求：${instruction}`,
-                        '',
+                        ...contextSections,
                         `当前场景上下文：\n${elements.editor.value.slice(Math.max(0, start - contextChars), Math.min(elements.editor.value.length, end + contextChars))}`,
-                        '',
                         `需要改写的文本：\n${selectedText}`,
-                        '',
                         '请只输出改写后的文本：'
-                    ].join('\n')
+                    ].join('\n\n')
                 }
             ],
             asString() {
@@ -876,29 +999,30 @@
         const contextInstruction = useContext
             ? '必须使用前后文保持连续性，替换文本要能自然插回原位置。'
             : '请根据用户要求重新生成选中文段。';
+        const contextSections = useContext
+            ? buildNativeRevisionContextSections(
+                scene,
+                [instruction, selectedText].filter(Boolean).join('\n\n'),
+                { maxChars: 6000, recentSceneLimit: 6 }
+            )
+            : [];
         return {
             messages: [
                 {
                     role: 'system',
-                    content: ['你是小说共同写作助手。只输出用于替换选区的小说正文，不要解释，不要加标题，不要使用 Markdown。', nativeAvoidanceInstruction()].filter(Boolean).join('\n\n')
+                    content: ['你是小说共同写作助手。只输出用于替换选区的小说正文，不要解释，不要加标题，不要使用 Markdown。保持人物性格、设定事实、叙事视角与前后文连续性一致。', nativeAvoidanceInstruction()].filter(Boolean).join('\n\n')
                 },
                 {
                     role: 'user',
                     content: [
-                        '请重新生成选中文段。',
-                        contextInstruction,
-                        '不要输出前文、后文、标签、分析或说明。',
-                        '',
+                        ['请重新生成选中文段。', contextInstruction, '不要输出前文、后文、标签、分析或说明。'].join('\n'),
                         `用户要求：${instruction}`,
-                        '',
+                        ...contextSections,
                         `前文：\n${contextBefore}`,
-                        '',
                         `需要替换的选中文段：\n${selectedText}`,
-                        '',
                         `后文：\n${contextAfter}`,
-                        '',
                         '替换后的正文：'
-                    ].join('\n')
+                    ].join('\n\n')
                 }
             ],
             asString() {

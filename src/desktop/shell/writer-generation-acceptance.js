@@ -24,7 +24,7 @@
         else if (!editor || editor.value !== accepted.afterText
             || (snapshot.sceneContents && snapshot.sceneContents[scene.id] !== accepted.afterText)) {
             reason = '采纳后正文已修改，无法撤销，以免覆盖后续编辑。';
-        } else if (nativeEditorState.generation.inProgress || nativeEditorState.generation.text) {
+        } else if (nativeEditorState.generation.inProgress || nativeEditorState.generation.text || window.NativeRevisionBatches?.busy()) {
             reason = '请先处理当前候选，再撤销上次采纳。';
         }
         return { available: !reason, reason };
@@ -57,7 +57,7 @@
         const elements = nativeEditorElements();
         const scene = currentNativeScene();
         const generation = nativeEditorState.generation;
-        if (!scene || !generation.text || !elements.editor || generation.inProgress) return;
+        if (!scene || !generation.text || !elements.editor || generation.inProgress || window.NativeRevisionBatches?.busy()) return;
         if (!isNativePendingInlineValueStable(elements)) {
             reportNativeGenerationEditorChanged();
             syncNativeGenerationLayer();
@@ -78,9 +78,12 @@
         generation.pendingSceneId = '';
         generation.pendingEditorChanged = false;
         // Consume only this candidate's requirement, preserving a newer draft
-        // entered during preview, a frozen retry, or a failed replacement.
-        const currentBeat = elements.beatInput ? elements.beatInput.value : generation.beat;
-        generation.beat = currentBeat === generation.continuationBeat ? '' : currentBeat;
+        // entered during preview, a frozen retry, a conceive-origin prompt, or a failed replacement.
+        if (generation.originMode !== 'conceive') {
+            const currentBeat = elements.beatInput ? elements.beatInput.value : generation.beat;
+            generation.beat = currentBeat === generation.continuationBeat ? '' : currentBeat;
+        }
+        generation.originMode = '';
         flushNativeEditorFields();
         markNativeDirty('已采纳候选，未保存');
         renderNativeEditor();
@@ -113,6 +116,7 @@
         generation.pendingSnapshot = null;
         generation.pendingEditorChanged = false;
         generation.task = '';
+        generation.originMode = '';
         generation.selectionTarget = null;
         generation.selectionRequest = null;
         generation.continuationRequest = null;
@@ -126,7 +130,7 @@
         var scene = currentNativeScene();
         var generation = nativeEditorState.generation;
         if (!scene || !generation.text || !elements.editor) return;
-        if (generation.inProgress) return;
+        if (generation.inProgress || window.NativeRevisionBatches?.busy()) return;
         const target = generation.selectionTarget;
         if (!nativeSelectionTargetStable(target)) {
             setNativeSaveStatus('原文或项目已变化，无法安全替换。请复制候选，或放弃候选后重新选择文本。', 'error');
@@ -162,6 +166,7 @@
         generation.pendingSceneId = '';
         generation.pendingEditorChanged = false;
         generation.task = '';
+        generation.originMode = '';
         generation.selectionTarget = null;
         generation.selectionRequest = null;
         nativeEditorState.rewrite.originalText = '';

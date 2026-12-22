@@ -6,7 +6,7 @@ async function writeFileAtomic(filePath, content, encoding = 'utf8') {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tempPath = path.join(path.dirname(filePath), `${path.basename(filePath)}.${crypto.randomUUID()}.tmp`);
   try {
-    await fs.writeFile(tempPath, content, encoding);
+    await fs.writeFile(tempPath, content, { encoding, flush: true });
     await fs.rename(tempPath, filePath);
   } catch (error) {
     await fs.rm(tempPath, { force: true }).catch(() => {});

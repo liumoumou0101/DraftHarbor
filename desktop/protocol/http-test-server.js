@@ -7,19 +7,26 @@ const HOST = '127.0.0.1';
 
 function createHttpTestServer(dependencies) {
   const { projectSaveRoot, backupRoot, readJsonPayload, readSettings, writeSettings, jsonResponse, handleAppApi, serveStatic, handleUpdaterApi } = dependencies;
+  const activeHandlers = new WeakMap();
 
 function createServer(port, requestHandler) {
+  const handlers = new Set();
   const server = http.createServer((request, response) => {
-    const parsedUrl = new URL(request.url, `http://${HOST}:${port}`);
-    requestHandler(request, response, parsedUrl).catch((error) => {
+    const handling = Promise.resolve().then(() => {
+      const parsedUrl = new URL(request.url, `http://${HOST}:${port}`);
+      return requestHandler(request, response, parsedUrl);
+    }).catch((error) => {
       console.error(error);
+      if (response.destroyed || response.writableEnded) return;
       if (!response.headersSent) {
         jsonResponse(response, 500, { ok: false, error: error.message });
       } else {
         response.end();
       }
-    });
+    }).finally(() => handlers.delete(handling));
+    handlers.add(handling);
   });
+  activeHandlers.set(server, handlers);
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -124,6 +131,20 @@ async function startDesktopServers({ appRoot, dataRoot, chooseBackupFolder, choo
   const appUrl = `http://${HOST}:${actualAppPort}`;
   const apiBaseUrl = appUrl;
   const updaterUrl = `http://${HOST}:${actualUpdaterPort}`;
+  let closing;
+  async function drain(server) {
+    await new Promise((resolve, reject) => {
+      server.close(error => error && error.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(error) : resolve());
+      server.closeIdleConnections?.();
+    });
+    // A disconnected socket or an ended response does not finish async handlers.
+    const handlers = activeHandlers.get(server);
+    while (handlers.size) await Promise.allSettled(Array.from(handlers));
+  }
+  function close() {
+    if (!closing) closing = Promise.all([drain(appServer), drain(updaterServer)]).then(() => {});
+    return closing;
+  }
 
   return {
     appServer,
@@ -133,14 +154,9 @@ async function startDesktopServers({ appRoot, dataRoot, chooseBackupFolder, choo
     updaterUrl,
     appPort: actualAppPort,
     updaterPort: actualUpdaterPort,
-    close() {
-      appServer.close();
-      updaterServer.close();
-    },
-    [Symbol.dispose]() {
-      appServer.close();
-      updaterServer.close();
-    }
+    close,
+    [Symbol.dispose]: close,
+    [Symbol.asyncDispose]: close
   };
 }
 

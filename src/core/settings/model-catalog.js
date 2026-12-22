@@ -28,6 +28,14 @@
         return slash >= 0 ? id.slice(slash + 1) : id;
     }
 
+    function isGeminiModel(modelId) {
+        return /^gemini-/.test(canonicalModelId(modelId));
+    }
+
+    function supportsGeminiThoughts(modelId) {
+        return /^gemini-(?:2\.5(?:-|$)|[3-9](?:[.-]|$)|[1-9][0-9](?:[.-]|$))/.test(canonicalModelId(modelId));
+    }
+
     function normalizeThinkingControl(value) {
         var raw = String(value || '').trim();
         if (raw === 'deepseek-thinking') return 'toggle';
@@ -96,6 +104,7 @@
     }
 
     function getThinkingControl(provider, modelId, options) {
+        if ((provider === 'google' || isOpencodeProvider(provider)) && supportsGeminiThoughts(modelId)) return 'always-on';
         // Go currently routes these IDs to a thinking-only backend. Zen keeps the vendor toggle.
         if (provider === 'opencode-go' && /^glm-5\.[12]$/.test(canonicalModelId(modelId))) return 'always-on';
         var entry = options && options.entry ? options.entry : getProviderModelEntry(provider, modelId, options);
@@ -108,6 +117,10 @@
 
     function getThinkingRequestFields(provider, modelId, enableThinking, options) {
         var source = options || {};
+        if (supportsGeminiThoughts(modelId)) {
+            if (provider === 'google') return { extra_body: { google: { thinking_config: { include_thoughts: true } } } };
+            if (isOpencodeProvider(provider)) return { thinkingConfig: { includeThoughts: true } };
+        }
         var control = getThinkingControl(provider, modelId, source);
         if (control === 'none' || control === 'always-on') return {};
         var id = canonicalModelId(modelId);
@@ -272,11 +285,12 @@
         zenModel({ id: 'claude-opus-4-6', label: 'Claude Opus 4.6', transport: 'anthropic-messages', compatibility: 'unsupported-transport', pricingClass: 'paid', contextNote: '需 Anthropic Messages 协议' }),
         zenModel({ id: 'claude-sonnet-5', label: 'Claude Sonnet 5', transport: 'anthropic-messages', compatibility: 'unsupported-transport', pricingClass: 'paid', contextNote: '需 Anthropic Messages 协议' }),
         zenModel({ id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', transport: 'anthropic-messages', compatibility: 'unsupported-transport', pricingClass: 'paid', contextNote: '需 Anthropic Messages 协议' }),
-        zenModel({ id: 'gemini-3-pro', label: 'Gemini 3 Pro', transport: 'google-generative', compatibility: 'unsupported-transport', pricingClass: 'paid', contextNote: '需 Google 原生协议' }),
-        zenModel({ id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', transport: 'google-generative', compatibility: 'unsupported-transport', pricingClass: 'paid', contextNote: '需 Google 原生协议' })
+        zenModel({ id: 'gemini-3-pro', label: 'Gemini 3 Pro', transport: 'google-generative', thinkingControl: 'always-on', pricingClass: 'paid', contextNote: 'Google 原生接口，返回可用的思考摘要' }),
+        zenModel({ id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', transport: 'google-generative', thinkingControl: 'always-on', pricingClass: 'paid', contextNote: 'Google 原生接口，返回可用的思考摘要' })
     ]);
 
     var GO_BUILTIN_MODELS = Object.freeze([
+        zenModel({ id: 'gemini-4-argon', label: 'Gemini 4 Argon', transport: 'google-generative', thinkingControl: 'always-on', pricingClass: 'paid', contextNote: 'Google 原生接口，返回可用的思考摘要' }),
         zenModel({ id: 'glm-5.2', label: 'GLM 5.2', thinkingControl: 'always-on', pricingClass: 'paid' }),
         zenModel({ id: 'glm-5.3', label: 'GLM 5.3', pricingClass: 'paid' }),
         zenModel({ id: 'glm-5.3-flash', label: 'GLM 5.3 Flash', pricingClass: 'paid' }),
@@ -348,10 +362,10 @@
             { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', transport: 'anthropic-messages', compatibility: 'supported', thinkingSupported: false }
         ]),
         google: Object.freeze([
-            { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', transport: 'chat-completions', compatibility: 'supported', thinkingSupported: false },
-            { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', transport: 'chat-completions', compatibility: 'supported', thinkingSupported: false },
+            { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', transport: 'chat-completions', compatibility: 'supported', thinkingControl: 'always-on' },
+            { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', transport: 'chat-completions', compatibility: 'supported', thinkingControl: 'always-on' },
             { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', transport: 'chat-completions', compatibility: 'supported', thinkingSupported: false },
-            { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', transport: 'chat-completions', compatibility: 'supported', thinkingSupported: false }
+            { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', transport: 'chat-completions', compatibility: 'supported', thinkingControl: 'always-on' }
         ]),
         'opencode-zen': ZEN_BUILTIN_MODELS,
         'opencode-go': GO_BUILTIN_MODELS,
@@ -501,7 +515,7 @@
         if (options && options.gateway === 'opencode') return isOpencodeGatewayCallable(entry);
         if (entry.compatibility !== 'supported') return false;
         var transport = entry.transport || 'chat-completions';
-        return transport === 'chat-completions' || transport === 'anthropic-messages';
+        return transport === 'chat-completions' || transport === 'anthropic-messages' || transport === 'google-generative';
     }
 
     function isOpencodeGatewayCallable(entry) {
@@ -510,6 +524,7 @@
         var transport = entry.transport || inferOpencodeTransport(entry.id);
         if (entry.compatibility === 'unsupported-transport') return false;
         return transport === 'chat-completions' || transport === 'responses'
+            || (transport === 'google-generative' && isGeminiModel(entry.id))
             || (transport === 'anthropic-messages' && isAdaptedMessagesModel(entry.id));
     }
 
@@ -573,6 +588,8 @@
     }
 
     function getModelTransport(provider, modelId, options) {
+        // Old cached entries used the translated Chat API, which can omit Gemini summaries.
+        if (isOpencodeProvider(provider) && isGeminiModel(modelId)) return 'google-generative';
         var entry = getProviderModelEntry(provider, modelId, options);
         if (entry && entry.transport) return entry.transport;
         if (isOpencodeProvider(provider)) return inferOpencodeTransport(modelId);
@@ -625,7 +642,13 @@
         var requestOptions = Object.assign({}, source, { model: model, transport: transport });
         var body = Object.assign({ model: model, stream: false },
             getThinkingRequestFields(provider, model, !!source.enableThinking, requestOptions));
-        if (transport === 'responses') {
+        if (transport === 'google-generative') {
+            body = {
+                contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+                generationConfig: Object.assign({ maxOutputTokens: 2048 }, getThinkingRequestFields(provider, model, !!source.enableThinking, requestOptions))
+            };
+            requestOptions.stream = false;
+        } else if (transport === 'responses') {
             body.input = [{ role: 'user', content: 'ping' }];
             body.max_output_tokens = 2048;
         } else {
@@ -643,9 +666,10 @@
     function isOfficialZenUrl(value) {
         try {
             var parsed = new URL(String(value || ''));
-            if (parsed.protocol !== 'https:' || parsed.hostname !== ZEN_HOST) return false;
+            if (parsed.protocol !== 'https:' || parsed.hostname !== ZEN_HOST || parsed.port || parsed.username || parsed.password) return false;
             var path = parsed.pathname || '';
-            return path.indexOf('/zen/v1') === 0 || path.indexOf('/zen/go/v1') === 0;
+            return /^\/zen\/(?:go\/)?v1(?:\/|$)/.test(path)
+                || /^\/inference\/(?:go\/)?google\/v1beta\/models\/[a-zA-Z0-9._%~-]+:(?:streamGenerateContent|generateContent)$/.test(path);
         } catch (error) {
             return false;
         }
@@ -654,9 +678,7 @@
     function resolveOpencodeTransport(provider, options) {
         var source = options && typeof options === 'object' ? options : {};
         var modelId = source.model || source.aiModel || '';
-        var entry = modelId ? getProviderModelEntry(provider, modelId, source) : null;
-        if (entry && entry.transport) return entry.transport;
-        return inferOpencodeTransport(modelId);
+        return getModelTransport(provider, modelId, source);
     }
 
     function resolveProviderEndpoint(provider, endpoint, options) {
@@ -664,6 +686,12 @@
         if (provider === 'opencode-zen' || provider === 'opencode-go') {
             if (allowTestEndpoint && endpoint) return String(endpoint);
             var transport = resolveOpencodeTransport(provider, options);
+            if (transport === 'google-generative') {
+                var source = options || {};
+                var model = String(source.model || source.aiModel || '').trim();
+                var base = provider === 'opencode-go' ? 'https://opencode.ai/inference/go/google/v1beta/models/' : 'https://opencode.ai/inference/google/v1beta/models/';
+                return base + encodeURIComponent(model) + (source.stream === false ? ':generateContent' : ':streamGenerateContent?alt=sse');
+            }
             if (transport === 'responses') {
                 return provider === 'opencode-go' ? GO_RESPONSES_ENDPOINT : ZEN_RESPONSES_ENDPOINT;
             }
@@ -744,8 +772,8 @@
                     label: humanizeModelId(id),
                     transport: transport,
                     availability: 'online',
-                    compatibility: (transport === 'chat-completions' || transport === 'responses' || isAdaptedMessagesModel(id)) ? 'supported' : 'unsupported-transport',
-                    thinkingControl: inferThinkingControl(id),
+                    compatibility: (transport === 'chat-completions' || transport === 'responses' || transport === 'google-generative' || isAdaptedMessagesModel(id)) ? 'supported' : 'unsupported-transport',
+                    thinkingControl: supportsGeminiThoughts(id) ? 'always-on' : inferThinkingControl(id),
                     pricingClass: 'unknown',
                     privacyClass: 'unknown',
                     source: 'remote',
@@ -753,7 +781,7 @@
                         ? '在线目录新增，经 OpenCode Chat Completions 调用'
                         : (transport === 'responses'
                             ? '在线目录新增，经 OpenCode Responses 调用'
-                            : (isAdaptedMessagesModel(id) ? '在线目录新增，经 OpenCode Messages 调用' : '在线目录新增，协议待适配'))
+                            : (transport === 'google-generative' ? 'Google 原生接口，返回可用的思考摘要' : (isAdaptedMessagesModel(id) ? '在线目录新增，经 OpenCode Messages 调用' : '在线目录新增，协议待适配')))
                 }));
                 seen[id] = true;
                 added += 1;

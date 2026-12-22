@@ -156,6 +156,20 @@
 .story-review-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .story-review-heading button { padding: 7px 10px; min-height: 40px; font-size: 14px; }
 .story-placeholder { font-size: 14px; line-height: 1.85; color: var(--story-muted); }
+.story-reasoning { margin: 0 0 20px; border: 1px solid var(--story-line); border-radius: 9px; background: var(--story-paper); }
+.story-reasoning > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; cursor: pointer; list-style: none; }
+.story-reasoning > summary::before { content: '▸'; color: var(--story-accent); }
+.story-reasoning[open] > summary::before { content: '▾'; }
+.story-reasoning > summary strong { font-size: 15px; font-weight: 600; }
+.story-reasoning > summary span { margin-left: auto; color: var(--story-muted); font-size: 13px; }
+.story-reasoning > summary:focus-visible { outline: 2px solid var(--story-accent); outline-offset: 2px; }
+.story-reasoning-body { padding: 0 18px 16px; border-top: 1px solid var(--story-line); }
+.story-reasoning-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0 8px; }
+.story-reasoning-toolbar label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+.story-reasoning-toolbar select { max-width: 100%; min-width: 200px; }
+.story-reasoning-toolbar button { min-height: 36px; padding: 5px 12px; font-size: 13px; }
+.story-reasoning pre { margin: 10px 0; padding: 12px 14px; max-height: 300px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; color: var(--story-ink); background: var(--story-bg); border: 1px solid var(--story-line); border-radius: 6px; font: 14px/1.8 "Microsoft YaHei UI", sans-serif; user-select: text; }
+.story-reasoning pre:focus-visible { outline: 2px solid var(--story-accent); outline-offset: 2px; }
 .story-finding { margin: 15px 0; font-size: 14px; }
 .story-finding blockquote { border-left: 2px solid var(--story-accent); margin: 9px 0; padding-left: 12px; font: 15px/1.85 "Noto Serif SC", serif; }
 .story-workspace button.story-quote { display: block; width: 100%; text-align: left; border: 0; border-left: 2px solid var(--story-accent); border-radius: 0; padding: 8px 12px; margin: 9px 0; font: 15px/1.85 "Noto Serif SC", serif; color: var(--story-muted); }

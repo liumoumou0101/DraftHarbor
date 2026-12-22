@@ -37,7 +37,7 @@
         let loadedSnapshot = null;
         let phase = '准备备份';
         const blockedReason = () => {
-            if (nativeEditorState.isSaving || (nativeEditorState.generation && nativeEditorState.generation.inProgress)) return '保存或生成仍在进行，请等待结束后重试。';
+            if (nativeEditorState.isSaving || (nativeEditorState.generation && nativeEditorState.generation.inProgress) || window.NativeRevisionBatches?.busy()) return '保存或生成仍在进行，请等待结束后重试。';
             if (typeof compendiumState !== 'undefined' && compendiumState.dirty) return '资料表单有未保存修改，无法完整备份；请先保存或另行备份资料。';
             if (nativeEditorState.titleEditing) return '标题仍在编辑，请先完成标题编辑后重试。';
             return '';
@@ -200,9 +200,9 @@
             if (!field) return;
             field.addEventListener('input', () => {
                 const limits = {
-                    fontSize: [18, 32, 24],
-                    lineHeight: [1.45, 2.2, 1.9],
-                    textWidth: [620, 1040, 760],
+                    fontSize: [14, 32, 24],
+                    lineHeight: [1.35, 2.2, 1.9],
+                    textWidth: [620, 1240, 760],
                     paragraphSpacing: [0, 1.5, 0]
                 }[prefKey];
                 nativeEditorState.editorPrefs[prefKey] = clampNumber(field.value, limits[0], limits[1], limits[2]);
@@ -420,6 +420,14 @@
             });
             window.addEventListener('resize', () => {
                 if (typeof autosizeNativeBeatInput === 'function') autosizeNativeBeatInput();
+            });
+        }
+        if (elements.rewriteInstruction) {
+            elements.rewriteInstruction.addEventListener('keydown', (event) => {
+                if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter') return;
+                event.preventDefault();
+                if (nativeEditorState.generation.inProgress || window.NativeRevisionBatches?.busy()) return;
+                startNativeRewrite();
             });
         }
         if (elements.modelSelect) {
@@ -710,11 +718,13 @@
                 if (key === 'format-manuscript' && nativeWriterEditorLocked()) return;
                 closeNativeWriterPopovers({ restoreFocus: true });
                 if (key === 'regenerate-selection') {
+                    if (typeof window.expandNativeWriterDeskDock === 'function') window.expandNativeWriterDeskDock();
                     openNativeRegenerateSettings();
                     return;
                 }
                 if (typeof restoreNativeRewriteSelection === 'function') restoreNativeRewriteSelection();
                 if (key === 'rewrite-selection') {
+                    if (typeof window.expandNativeWriterDeskDock === 'function') window.expandNativeWriterDeskDock();
                     nativeEditorState.assistantPanel = 'rewrite';
                     nativeEditorState.assistantPanelByGroup = nativeEditorState.assistantPanelByGroup || {};
                     nativeEditorState.assistantPanelByGroup.writing = 'rewrite';

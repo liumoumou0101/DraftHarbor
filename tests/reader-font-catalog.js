@@ -2,8 +2,9 @@ const assert = require('assert');
 const Catalog = require('../src/core/document/reader-font-catalog');
 
 const builtins = Catalog.createBuiltinReaderFontCatalog();
-assert.strictEqual(builtins.entries.length, 4);
+assert.strictEqual(builtins.entries.length, 5);
 assert.ok(builtins.entries.some((entry) => entry.fontId === 'builtin:default'));
+assert.ok(builtins.entries.some((entry) => entry.fontId === 'builtin:fangsong'));
 
 const user = Catalog.createReaderFontCatalog({
   catalogVersion: 2,

@@ -37,6 +37,24 @@ const store = require('../desktop/storage/reader-illustration-store');
     assert.strictEqual((await store.readReaderIllustrations(dataRoot, 'project:test')).illustrations.length, 2);
     const file = await store.readReaderIllustrationFile(dataRoot, 'project:test', first.illustration.assetId);
     assert.deepStrictEqual(file.bytes, png);
+    const updated = await store.updateReaderIllustration(dataRoot, 'project:test', first.illustration.illustrationId, {
+      caption: '港湾灯塔夜景',
+      fit: 'cover',
+      displayWidth: 72,
+      displayHeight: 240,
+      aspectRatio: '16:9'
+    });
+    assert.strictEqual(updated.illustration.caption, '港湾灯塔夜景');
+    assert.strictEqual(updated.illustration.fit, 'cover');
+    assert.strictEqual(updated.illustration.displayWidth, 72);
+    assert.strictEqual(updated.illustration.displayHeight, 240);
+    assert.strictEqual(updated.illustration.aspectRatio, '16:9');
+    const afterUpdate = await store.readReaderIllustrations(dataRoot, 'project:test');
+    assert.strictEqual(afterUpdate.illustrations[0].caption, '港湾灯塔夜景');
+    assert.strictEqual(afterUpdate.illustrations[0].fit, 'cover');
+    assert.strictEqual(afterUpdate.illustrations[0].displayWidth, 72);
+    assert.strictEqual(afterUpdate.illustrations[0].displayHeight, 240);
+    assert.strictEqual(afterUpdate.illustrations[0].aspectRatio, '16:9');
     const removedOne = await store.deleteReaderIllustration(dataRoot, 'project:test', first.illustration.illustrationId);
     assert.strictEqual(removedOne.record.illustrations.length, 1);
     assert.deepStrictEqual((await store.readReaderIllustrationFile(dataRoot, 'project:test', first.illustration.assetId)).bytes, png, 'shared asset must remain while referenced');

@@ -1,0 +1,61 @@
+/* global nativeEditorState */
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const { startDesktopServers } = require('../desktop/local-server');
+const projects = require('../desktop/services/project-service');
+const { createManuscriptVersionService } = require('../desktop/services/manuscript-version-service');
+
+(async () => {
+    const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'draftharbor-version-ui-'));
+    const oldText = '港口初稿的完整正文。\n'.repeat(400);
+    let servers, browser;
+    try {
+        const created = await projects.createProject(dataRoot, { id: 'version-ui', title: '雾港初稿', chapters: [{ id: 'c', title: '旧章名', order: 0 }], scenes: [{ id: 's1', chapterId: 'c', title: '雨夜旧题', content: oldText, order: 0 }, { id: 's2', chapterId: 'c', title: '天明', content: '第二场旧稿', order: 1 }] });
+        const history = createManuscriptVersionService();
+        const before = await history.list({ dataRoot, projectId: 'version-ui' });
+        const oldVersionId = before.versions[0].id;
+        const next = { ...created.project, title: '雾港新版', chapters: created.project.chapters.map(c => ({ ...c, title: '新章名' })), scenes: [...created.project.scenes.map(s => ({ ...s, content: s.id === 's1' ? '第一场当前稿' : '第二场当前稿' })), { id: 's3', chapterId: 'c', title: '新的一场', content: '第三场新增稿', order: 2 }] };
+        await projects.saveProject(dataRoot, next);
+        servers = await startDesktopServers({ appRoot: path.resolve(__dirname, '..'), dataRoot });
+        browser = await chromium.launch({ headless: true });
+        const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+        const errors = []; page.on('pageerror', e => errors.push(e.message));
+        await page.goto(servers.appUrl + '/desktop.html', { waitUntil: 'domcontentloaded' });
+        await page.locator('.desktop-project-card').first().click();
+        await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]')?.value === '第一场当前稿');
+        const writerButton = page.locator('[data-view-panel="writer"] [data-open-manuscript-versions]');
+        assert.equal(await writerButton.isVisible(), true, 'writer entry is always visible beside Save');
+        await writerButton.click();
+        await page.locator(`[data-mv-version="${oldVersionId}"]`).click();
+        await page.waitForFunction(text => document.querySelector('[data-mv-old-text]').textContent === text, oldText);
+        assert.equal(await page.locator('[data-native-scene-editor]').inputValue(), '第一场当前稿');
+        await page.locator('[data-mv-restore]').click();
+        await page.waitForFunction(text => document.querySelector('[data-native-scene-editor]').value === text, oldText);
+        const sceneRestored = (await projects.openProject(dataRoot, 'version-ui')).project;
+        assert.equal(sceneRestored.scenes.find(s => s.id === 's2').content, '第二场当前稿');
+        assert.equal(sceneRestored.scenes.length, 3);
+        await page.locator('[data-mv-return]').click();
+        await page.waitForFunction(() => document.querySelector('[data-native-scene-editor]').value === '第一场当前稿');
+        await page.locator('[data-mv-scope="project"]').click();
+        await page.locator(`[data-mv-version="${oldVersionId}"]`).click();
+        await page.waitForFunction(text => document.querySelector('[data-mv-old-text]').textContent === text, oldText);
+        await page.locator('[data-mv-scene]').selectOption('s2');
+        await page.waitForFunction(() => document.querySelector('[data-mv-old-text]').textContent === '第二场旧稿');
+        if (process.env.MANUSCRIPT_VERSIONS_SCREENSHOT) await page.screenshot({ path: process.env.MANUSCRIPT_VERSIONS_SCREENSHOT });
+        await page.locator('[data-mv-restore]').click();
+        await page.waitForFunction(() => nativeEditorState.snapshot.scenes.length === 2 && nativeEditorState.snapshot.sceneContents.s2 === '第二场旧稿');
+        const novelRestored = (await projects.openProject(dataRoot, 'version-ui')).project;
+        assert.equal(novelRestored.title, '雾港初稿'); assert.equal(novelRestored.chapters[0].title, '旧章名');
+        assert.equal(novelRestored.scenes.some(s => s.id === 's3'), false);
+        await page.locator('[data-mv-close]').click();
+        await page.locator('[data-view-target="workflow"]').click();
+        const storyButton = page.locator('[data-view-panel="workflow"] [data-open-manuscript-versions]');
+        assert.equal(await storyButton.isVisible(), true, 'workflow has the same visible manuscript-history entry');
+        await storyButton.click(); await page.locator('[data-mv-dialog]').waitFor({ state: 'visible' });
+        assert.deepEqual(errors, []);
+        console.log('Manuscript versions integration passed: visible entries, full scene preview, scene restore, protected return and whole-novel structure restore.');
+    } finally { if (browser) await browser.close(); if (servers) await servers.close(); await fs.rm(dataRoot, { recursive: true, force: true }); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

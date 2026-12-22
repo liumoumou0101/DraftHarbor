@@ -46,7 +46,7 @@ async function createFixture(target) {
         console.log('Desktop EPUB reader tests passed.');
     } finally {
         if (browser) await browser.close();
-        if (servers) servers.close();
+        if (servers) await servers.close();
         await fs.rm(dataRoot, { recursive: true, force: true });
     }
 })().catch((error) => {

@@ -12,7 +12,7 @@
     const same = captured => ui().isCurrent(captured);
     const dirty = () => {
         const state = ui().native();
-        return state.dirty || state.isSaving || state.generation?.inProgress || ui().compendium().dirty;
+        return state.dirty || state.isSaving || state.generation?.inProgress || window.NativeRevisionBatches?.busy() || ui().compendium().dirty;
     };
     const statusLabels = { running: '正在处理', completed: '已完成', cancelled: '已取消', failed: '处理失败', applying: '正在应用', applied: '已应用', undone: '已撤销', expired: '操作已过期' };
 
@@ -64,6 +64,8 @@
             if (active !== record || record.stopped || !same(record.captured)) return;
             update(record, result.run);
             if (result.run.status === 'running' || result.run.status === 'applying') {
+                await persist(record);
+                if (record.stopped || active !== record) return;
                 record.timer = setTimeout(() => poll(record), 900);
             } else { release(record); await persist(record); }
         } catch (error) {

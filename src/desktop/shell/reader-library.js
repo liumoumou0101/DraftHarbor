@@ -382,7 +382,34 @@
         readerState.libraryDetailDocumentId = '';
     }
 
+    function renderReaderEmptyRecent() {
+        const shelf = document.querySelector('[data-reader-empty-recent]');
+        if (!shelf) return;
+        const hiddenIds = new Set(readerCurrentLibraryView().hiddenDocumentIds || []);
+        const items = (readerState.libraryDocuments || [])
+            .filter((item) => item && !hiddenIds.has(item.documentId))
+            .slice()
+            .sort((a, b) => String(b.reading?.lastReadAt || b.updatedAt || '').localeCompare(String(a.reading?.lastReadAt || a.updatedAt || '')))
+            .slice(0, 6);
+        shelf.replaceChildren();
+        shelf.hidden = items.length === 0;
+        items.forEach((item) => {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'desktop-reader-empty-book';
+            const title = readerLibraryElement('strong', '', item.title || '未命名文档');
+            const progress = item.reading && item.reading.hasState ? `已读 ${readerLibraryProgress(item)}%` : '未开始';
+            const meta = readerLibraryElement('span', '', `${readerLibrarySource(item)} · ${progress}`);
+            card.append(title, meta);
+            card.addEventListener('click', () => openReaderLibraryDocument(item.documentId));
+            shelf.appendChild(card);
+        });
+    }
+
     function initializeReaderLibraryDetail() {
+        document.querySelector('[data-reader-empty-import]')?.addEventListener('click', () => {
+            document.querySelector('[data-reader-file]')?.click();
+        });
         document.querySelector('[data-reader-detail-close]')?.addEventListener('click', closeReaderLibraryDetail);
         document.querySelector('[data-reader-detail-open]')?.addEventListener('click', () => {
             const documentId = readerState.libraryDetailDocumentId;
@@ -423,6 +450,7 @@
             readerState.libraryViewRecord = viewPayload.record;
             readerState.libraryView = viewPayload.record && viewPayload.record.view || readerCurrentLibraryView();
             renderReaderLibrary();
+            renderReaderEmptyRecent();
             return readerState.libraryDocuments;
         } catch (error) {
             if (requestId !== readerLibraryLoadRequestId) return readerState.libraryDocuments;

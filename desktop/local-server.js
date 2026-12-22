@@ -57,6 +57,7 @@ const { createController: createKnowledgeController } = require('./controllers/k
 const { createController: createWorkshopController } = require('./controllers/workshop-controller');
 const { createController: createWorkflowController } = require('./controllers/workflow-controller');
 const { createController: createStorySessionController } = require('./controllers/story-session-controller');
+const { createController: createManuscriptVersionController } = require('./controllers/manuscript-version-controller');
 const { createController: createReaderController } = require('./controllers/reader-controller');
 const { createController: createReaderWriterController } = require('./controllers/reader-writer-controller');
 
@@ -715,8 +716,10 @@ const handleReaderApi = createReaderController({
 const readerWriterTransferService = createReaderWriterTransferService({ readerTransferService, projectService, createBackup: createPreRestoreBackup });
 const handleReaderWriterApi = createReaderWriterController({ readerWriterTransferService, readJsonPayload, jsonResponse });
 const handleStorySessionApi = createStorySessionController({ readJsonPayload, jsonResponse });
+const handleManuscriptVersionApi = createManuscriptVersionController({ readJsonPayload, jsonResponse, projectToLegacySnapshot });
 
 async function handleAppApi(request, response, appRoot, dataRoot, parsedUrl, integrations = {}) {
+  if (await handleManuscriptVersionApi(request, response, dataRoot, parsedUrl)) return true;
   if (await handleBackupApi(request, response, dataRoot, parsedUrl)) return true;
   if (await handleGenerationApi(request, response, dataRoot, parsedUrl)) return true;
   if (await handleRuntimeApi(request, response, appRoot, dataRoot, parsedUrl, integrations)) return true;

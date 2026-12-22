@@ -83,6 +83,8 @@ async function readJson(target, optional = false) {
 }
 
 async function projectContext(dataRoot, projectId, sessionId) {
+  const store = require('../storage/project-file-store');
+  if (store.recoverProjectHistory) await store.recoverProjectHistory(paths.projectDir(dataRoot, projectId));
   return readWorkshopProjectContext(dataRoot, { projectId, sessionId });
 }
 
@@ -231,18 +233,122 @@ async function restoreFiles(files) {
   return failures;
 }
 
-async function commitFiles(receiptPath, receipt, files, undo = false) {
-  // The journal contains original bytes before the first write. A crash leaves a
-  // non-success status and blocks retries; a caught failure rolls the batch back.
-  const pending = { ...receipt, status: undo ? 'undoing' : 'applying', files };
-  await writeJsonAtomic(receiptPath, pending);
+async function verifyFiles(projectPath, files, field) {
+  for (const file of files) {
+    if (await checkedFile(projectPath, file.target) !== file[field]) throw new WorkshopEditError('edit bytes do not match the complete transaction', 500);
+  }
+}
+
+function projectAfterChanges(context, changes, undo) {
+  const project = clone(context.project);
+  for (const change of changes) {
+    if (change.kind !== 'scene.update') continue;
+    const index = project.scenes.findIndex(scene => scene.id === change.sceneId);
+    project.scenes[index] = clone(undo ? change.before : change.after);
+  }
+  return project;
+}
+
+async function finishReceipt(receiptPath, pending) {
+  const completed = { ...pending, status: pending.status === 'undoing' ? 'undone' : 'applied',
+    ...(pending.status === 'undoing' ? { undoneAt: new Date().toISOString() } : {}) };
+  delete completed.error;
+  delete completed.rollbackErrors;
+  await writeJsonAtomic(receiptPath, completed);
+  return publicReceipt(completed);
+}
+
+async function committedReceipt(history, projectPath, receiptPath, receipt) {
+  if (!['applying', 'undoing', 'recovery-required'].includes(receipt?.status) || !receipt.historyTransactionId) return null;
+  const mutation = await history.readMutation(projectPath, receipt.historyTransactionId);
+  if (mutation?.status !== 'committed') return null;
+  return finishReceipt(receiptPath, { ...receipt, status: receipt.historyOperation === 'undo' ? 'undoing' : 'applying' });
+}
+
+async function recoverHistoryMutation(projectPath, mutation) {
+  const operation = /^workshop:(receipt-[a-zA-Z0-9-]+):(apply|undo)$/.exec(mutation.operationId || '');
+  if (!operation || !['workshop-agent-apply', 'workshop-agent-undo'].includes(mutation.source)) {
+    throw new WorkshopEditError('history transaction does not identify a companion operation', 500);
+  }
+  const target = statePath(projectPath, 'receipts', operation[1]);
+  await checkedFile(projectPath, target);
+  const receipt = await readJson(target, true);
+  // A crash between prepare and journal creation has not changed business files.
+  if (!receipt || receipt.historyTransactionId !== (mutation.transactionId || mutation.id)) return false;
+  const files = receipt.files;
+  if (!Array.isArray(files) || !files.length || files.length > MAX_CHANGES * 3 + 2) throw new WorkshopEditError('companion recovery journal is invalid', 500);
+  const seen = new Set();
+  for (const file of files) {
+    const allowed = file.target === paths.manifestPath(projectPath) || file.target === compendiumStore.entriesPath(projectPath)
+      || (path.dirname(file.target || '') === paths.chaptersDir(projectPath) && path.extname(file.target) === '.json')
+      || (path.dirname(file.target || '') === paths.scenesDir(projectPath) && /(?:\.meta\.json|\.md)$/.test(file.target));
+    if (!allowed || seen.has(file.target) || (file.before !== null && typeof file.before !== 'string') || typeof file.after !== 'string') {
+      throw new WorkshopEditError('companion recovery journal contains an invalid file', 500);
+    }
+    seen.add(file.target);
+    const current = await checkedFile(projectPath, file.target);
+    if (current !== file.before && current !== file.after) conflict('an external file changed after the interrupted companion transaction');
+  }
+  const failures = await restoreFiles(files);
+  if (failures.length) throw new WorkshopEditError('companion recovery could not restore every original file', 500);
+  await verifyFiles(projectPath, files, 'before');
+  const recovered = { ...receipt, status: operation[2] === 'undo' ? 'applied' : 'rolled-back' };
+  delete recovered.error;
+  delete recovered.rollbackErrors;
+  await writeJsonAtomic(target, recovered);
+  return true;
+}
+
+async function commitFiles(history, context, receiptPath, receipt, files, undo = false) {
+  const projectPath = context.projectPath;
+  // The history reservation and raw-byte journal precede every business write.
+  // Their stable operation identity also distinguishes a committed version from
+  // a failed final receipt write after a restart or retry.
+  await verifyFiles(projectPath, files, 'before');
+  const mutation = receipt.changes.some(change => change.kind === 'scene.update')
+    ? await history.prepareMutation(projectPath, {
+      before: context.project, after: projectAfterChanges(context, receipt.changes, undo),
+      operationId: `workshop:${receipt.receiptId}:${undo ? 'undo' : 'apply'}`,
+      source: undo ? 'workshop-agent-undo' : 'workshop-agent-apply'
+    }) : null;
+  const pending = { ...receipt, status: undo ? 'undoing' : 'applying', files,
+    ...(mutation?.transactionId ? { historyTransactionId: mutation.transactionId, historyVersionId: mutation.versionId, historyOperation: undo ? 'undo' : 'apply' } : {}) };
+  let historyCommitted = mutation?.status === 'committed';
   try {
+    await writeJsonAtomic(receiptPath, pending);
     for (const file of files) await writeFileAtomic(file.target, file.after, 'utf8');
-    const completed = { ...pending, status: undo ? 'undone' : 'applied', ...(undo ? { undoneAt: new Date().toISOString() } : {}) };
-    await writeJsonAtomic(receiptPath, completed);
-    return publicReceipt(completed);
+    await verifyFiles(projectPath, files, 'after');
+    if (mutation?.transactionId && !historyCommitted) {
+      await history.commitMutation(projectPath, mutation.transactionId);
+      historyCommitted = true;
+    }
+    return await finishReceipt(receiptPath, pending);
   } catch (error) {
+    if (mutation?.transactionId && !historyCommitted) {
+      let stored;
+      try { stored = await history.readMutation(projectPath, mutation.transactionId); }
+      catch (_readError) {
+        const uncertain = new WorkshopEditError('cannot confirm version commit; recovery is required before changing the saved files', 500);
+        uncertain.receiptId = receipt.receiptId;
+        throw uncertain;
+      }
+      if (!stored) throw new WorkshopEditError('version transaction is missing; recovery is required before changing the saved files', 500);
+      historyCommitted = stored?.status === 'committed';
+    }
+    if (historyCommitted) {
+      const failure = new WorkshopEditError('edit and version were saved; retry to finish the receipt journal', 500);
+      failure.receiptId = receipt.receiptId;
+      throw failure;
+    }
     const failures = await restoreFiles(files);
+    if (!failures.length) {
+      try { await verifyFiles(projectPath, files, 'before'); }
+      catch (verifyError) { failures.push(verifyError.message); }
+    }
+    if (!failures.length && mutation?.transactionId) {
+      try { await history.rollbackMutation(projectPath, mutation.transactionId); }
+      catch (historyError) { failures.push(historyError.message); }
+    }
     const failed = { ...pending, status: failures.length ? 'recovery-required' : undo ? 'applied' : 'rolled-back', error: error.message, rollbackErrors: failures };
     try { await writeJsonAtomic(receiptPath, failed); } catch (journalError) { failures.push(journalError.message); }
     const failure = new WorkshopEditError(failures.length ? 'edit failed; recovery is required from the saved change journal' : 'edit failed; the complete batch was rolled back', 500);
@@ -251,26 +357,28 @@ async function commitFiles(receiptPath, receipt, files, undo = false) {
   }
 }
 
-function createWorkshopEditService({ createBackup } = {}) {
+function createWorkshopEditService({ createBackup, historyStore } = {}) {
+  const history = () => historyStore || require('../storage/manuscript-history-store');
+  const withGate = (projectPath, run) => (history().withWriterGate || require('../storage/manuscript-history-store').withWriterGate)(projectPath, run, { existingOnly: true });
   async function preview(dataRoot, { projectId, sessionId, changes } = {}) {
     identifier(projectId, 'projectId');
     identifier(sessionId, 'sessionId');
     const projectPath = paths.projectDir(dataRoot, projectId);
-    return withProjectWriteLock(projectPath, async () => {
+    return withProjectWriteLock(projectPath, () => withGate(projectPath, async () => {
       const context = await projectContext(dataRoot, projectId, sessionId);
       const proposal = { proposalId: `proposal-${crypto.randomUUID()}`, projectId, sessionId, createdAt: new Date().toISOString(), changes: prepareChanges(context, changes) };
       const target = statePath(projectPath, 'proposals', proposal.proposalId);
       await checkedFile(projectPath, target);
       await writeJsonAtomic(target, proposal);
       return publicProposal(proposal);
-    });
+    }));
   }
 
   async function apply(dataRoot, { projectId, sessionId, proposal } = {}) {
     identifier(projectId, 'projectId');
     identifier(sessionId, 'sessionId');
     const projectPath = paths.projectDir(dataRoot, projectId);
-    return withProjectWriteLock(projectPath, async () => {
+    return withProjectWriteLock(projectPath, () => withGate(projectPath, async () => {
       const context = await projectContext(dataRoot, projectId, sessionId);
       const proposalPath = statePath(projectPath, 'proposals', proposal && proposal.proposalId);
       await checkedFile(projectPath, proposalPath);
@@ -281,6 +389,10 @@ function createWorkshopEditService({ createBackup } = {}) {
       await checkedFile(projectPath, target);
       const previous = await readJson(target, true);
       if (previous && ['applied', 'undone'].includes(previous.status)) return publicReceipt(previous);
+      if (previous?.historyTransactionId) {
+        const completed = await committedReceipt(history(), projectPath, target, previous);
+        if (completed) return completed;
+      }
       if (previous && previous.status !== 'rolled-back') conflict('previous edit is incomplete; inspect its recovery journal before retrying');
       validateCurrent(context, stored.changes);
       const files = await planFiles(context, stored.changes);
@@ -290,29 +402,33 @@ function createWorkshopEditService({ createBackup } = {}) {
         : { backupId: receiptId, kind: 'workshop-change-journal' };
       const backup = backupResult && backupResult.backup || backupResult;
       const receipt = { receiptId, proposalId: stored.proposalId, projectId, sessionId, createdAt: new Date().toISOString(), changes: stored.changes, backup };
-      return commitFiles(target, receipt, files);
-    });
+      return commitFiles(history(), context, target, receipt, files);
+    }));
   }
 
   async function undo(dataRoot, { projectId, sessionId, receipt } = {}) {
     identifier(projectId, 'projectId');
     identifier(sessionId, 'sessionId');
     const projectPath = paths.projectDir(dataRoot, projectId);
-    return withProjectWriteLock(projectPath, async () => {
+    return withProjectWriteLock(projectPath, () => withGate(projectPath, async () => {
       const context = await projectContext(dataRoot, projectId, sessionId);
       const target = statePath(projectPath, 'receipts', receipt && receipt.receiptId);
       await checkedFile(projectPath, target);
       const stored = await readJson(target);
       assertBinding(stored, projectId, sessionId);
       if (stored.status === 'undone') return publicReceipt(stored);
+      if (stored.historyTransactionId) {
+        const completed = await committedReceipt(history(), projectPath, target, stored);
+        if (completed) return completed;
+      }
       if (stored.status !== 'applied') conflict('only a successfully applied edit can be undone');
       validateCurrent(context, stored.changes, true);
       const files = await planFiles(context, stored.changes, true);
-      return commitFiles(target, stored, files, true);
-    });
+      return commitFiles(history(), context, target, stored, files, true);
+    }));
   }
 
   return { preview, apply, undo };
 }
 
-module.exports = { createWorkshopEditService, revisionForScene, revisionForEntry, WorkshopEditError, MAX_CHANGES, ENTRY_FIELDS };
+module.exports = { createWorkshopEditService, recoverHistoryMutation, revisionForScene, revisionForEntry, WorkshopEditError, MAX_CHANGES, ENTRY_FIELDS };

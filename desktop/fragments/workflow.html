@@ -15,7 +15,7 @@
             <div class="story-model-footer"><button type="button" data-story-settings>管理连接</button><button type="button" class="story-primary" data-story-model-apply>应用模型</button></div>
           </section>
         </div>
-        <button type="button" data-story-theme aria-label="切换创作台日夜配色">夜读</button><button type="button" data-story-open-writer>回到写作</button>
+        <button type="button" data-story-theme aria-label="切换创作台日夜配色">夜读</button><button type="button" data-open-manuscript-versions>版本历史</button><button type="button" data-story-open-writer>回到写作</button>
       </div>
     </header>
     <div class="story-welcome" data-story-empty-project><p class="story-eyebrow">故事，从你开始</p><h2>先选作品，再把这一幕写好。</h2><p>交代你想发生的事，试写和修改，最后决定哪些文字成为正文。每一步都能回来继续。</p><button class="story-primary" type="button" data-story-open-library>选择作品</button></div>
@@ -27,6 +27,16 @@
           <button type="button" data-story-phase="write"><span class="story-step-number">02</span><span><strong>写稿</strong><small>写下来，再打磨</small></span></button>
           <button type="button" data-story-phase="finish"><span class="story-step-number">03</span><span><strong>定稿</strong><small>检查，并作决定</small></span></button>
         </nav>
+        <details class="story-reasoning" data-story-reasoning>
+          <summary><strong>模型思考摘要</strong><span data-story-reasoning-summary-status>生成后可查看</span></summary>
+          <div class="story-reasoning-body">
+            <div class="story-reasoning-toolbar"><label>生成记录<select data-story-reasoning-history aria-label="选择思考摘要的生成记录"></select></label><button type="button" data-story-reasoning-copy disabled>复制摘要</button></div>
+            <p class="story-small" data-story-reasoning-meta></p>
+            <p class="story-small" data-story-reasoning-status>尚无思考摘要记录；下次生成后可在这里查看。</p>
+            <pre data-story-reasoning-text tabindex="0" aria-label="模型返回的思考摘要" hidden></pre>
+            <span class="story-small" data-story-reasoning-feedback role="status"></span>
+          </div>
+        </details>
         <section class="story-preparation" data-story-stage="prepare">
           <details class="story-brief" data-story-brief open><summary class="story-brief-summary"><span><strong>这一幕的打算</strong><span data-story-intent-summary></span></span><span>展开修改</span></summary><div class="story-brief-body">
             <p class="story-eyebrow">由你定方向</p><label class="story-intent-label" for="story-intent">这一幕，你想让什么发生？</label><textarea id="story-intent" data-story-field="intent" rows="3" placeholder="比如：她终于决定说出真相，却发现对方早已知道。"></textarea>
