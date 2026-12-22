@@ -1,0 +1,327 @@
+{
+  "schemaVersion": 1,
+  "runId": "draftharbor-r18-real-app-scenario-20260803",
+  "projectId": "dh-r18-real-app-20260803",
+  "startedAt": "2026-08-03T14:10:28.830Z",
+  "path": "DraftHarbor services (not bare provider-only)",
+  "checks": [
+    {
+      "id": "A1",
+      "title": "读取 DraftHarbor 设置中的 Provider",
+      "ok": true,
+      "detail": "model=deepseek-v4-pro; mode=api"
+    },
+    {
+      "id": "A2",
+      "title": "DeepSeek 流式连通（经 ProviderStream）",
+      "ok": true,
+      "detail": "969ms"
+    },
+    {
+      "id": "B1",
+      "title": "项目已创建/更新到 DraftHarbor Library",
+      "ok": true,
+      "detail": "id=dh-r18-real-app-20260803"
+    },
+    {
+      "id": "B2",
+      "title": "项目 directiveStack 已保存",
+      "ok": true,
+      "detail": "layers=1"
+    },
+    {
+      "id": "C1",
+      "title": "PromptBuilder.buildFictionPrompt 可用",
+      "ok": true,
+      "detail": "messages=2; task=fiction-prose"
+    },
+    {
+      "id": "C2",
+      "title": "指令栈 compile：用户层命中一次",
+      "ok": true,
+      "detail": "hits=1"
+    },
+    {
+      "id": "C3",
+      "title": "指令栈 compile：项目层命中一次",
+      "ok": true,
+      "detail": "hits=1"
+    },
+    {
+      "id": "C4",
+      "title": "写作正文真实生成成功",
+      "ok": true,
+      "detail": "chars=699; 11335ms"
+    },
+    {
+      "id": "C5",
+      "title": "最终请求前缀含项目哨兵",
+      "ok": true,
+      "detail": "hits=1"
+    },
+    {
+      "id": "C6",
+      "title": "最终请求前缀含用户全局哨兵",
+      "ok": true,
+      "detail": "hits=1"
+    },
+    {
+      "id": "C7",
+      "title": "正文未泄漏哨兵字符串",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "D1",
+      "title": "摘要任务隔离：用户创作哨兵零次",
+      "ok": true,
+      "detail": "hits=0"
+    },
+    {
+      "id": "D2",
+      "title": "摘要任务隔离：项目创作哨兵零次",
+      "ok": true,
+      "detail": "hits=0"
+    },
+    {
+      "id": "D3",
+      "title": "摘要真实生成成功",
+      "ok": true,
+      "detail": "chars=30"
+    },
+    {
+      "id": "D4",
+      "title": "摘要正文不含创作哨兵",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "E1",
+      "title": "AITaskRunner 改写路径成功",
+      "ok": true,
+      "detail": "chars=182"
+    },
+    {
+      "id": "F1",
+      "title": "Workshop 前缀含会话哨兵",
+      "ok": true,
+      "detail": "hits=1"
+    },
+    {
+      "id": "F2",
+      "title": "Workshop 前缀仍含项目哨兵",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "F3",
+      "title": "Workshop 真实生成成功",
+      "ok": true,
+      "detail": "chars=927"
+    },
+    {
+      "id": "F4",
+      "title": "Workshop 会话已落盘",
+      "ok": true,
+      "detail": "session=workshop-1785766247025-kmpqjy"
+    },
+    {
+      "id": "G1",
+      "title": "生成结果已写入项目场景",
+      "ok": true,
+      "detail": "scenes=6"
+    },
+    {
+      "id": "G2",
+      "title": "项目路径存在",
+      "ok": true,
+      "detail": "H:\\soft\\DraftHarbor\\DraftHarbor Library\\projects\\dh-r18-real-app-20260803"
+    }
+  ],
+  "calls": [
+    {
+      "label": "app-connectivity",
+      "model": "deepseek-v4-pro",
+      "taskKind": "",
+      "durationMs": 969,
+      "contentCharacters": 13,
+      "reasoningCharacters": 0,
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": "[redacted]",
+        "completionTokens": "[redacted]",
+        "totalTokens": "[redacted]"
+      },
+      "preparedDebug": null,
+      "preparedSystemPrefix": "连通测试。只返回标记。",
+      "content": "DH_R18_APP_OK",
+      "reasoning": ""
+    },
+    {
+      "label": "writer-prose-instruction-stack",
+      "model": "deepseek-v4-pro",
+      "taskKind": "writer-prose",
+      "durationMs": 11335,
+      "contentCharacters": 699,
+      "reasoningCharacters": 0,
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": "[redacted]",
+        "completionTokens": "[redacted]",
+        "totalTokens": "[redacted]"
+      },
+      "preparedDebug": {
+        "schemaVersion": 1,
+        "taskKind": "writer-prose",
+        "layers": [
+          {
+            "id": "app_defaults",
+            "applied": true,
+            "reason": "applied",
+            "chars": 59
+          },
+          {
+            "id": "user_global",
+            "applied": true,
+            "reason": "applied",
+            "chars": 53
+          },
+          {
+            "id": "project_main",
+            "applied": true,
+            "reason": "applied",
+            "chars": 106
+          }
+        ],
+        "appliedLayerIds": [
+          "app_defaults",
+          "user_global",
+          "project_main"
+        ],
+        "totalChars": 251,
+        "warnings": []
+      },
+      "preparedSystemPrefix": "## 应用创作契约\n遵循当前任务使用的语言、叙事视角与既有连续性。除非任务明确要求，不要输出场景编号、批次名、计划字段名等创作过程元信息。\n\n## 用户全局创作指令\nUSER-GLOBAL-CREATIVE-SENTINEL\n保持中文小说正文质感，具体触感与对话推进场景。\n\n## 本作品\nPROJECT-DIRECTIVE-R18-CRAFT-SENTINEL\n本项目为成年向虚构文学。允许明确情欲与身体互动，角色均为自愿成年人。\n优先感官、情绪与人物关系；避免机械动作清单；不要说教、不要写作说明。\n\n你是中文小说作者。继续当前场景，只输出正文，不要标题与说明。",
+      "content": "沈聿的手掌贴上她颈侧，指腹能感到脉搏跳得又快又乱。他没急着吻下去，拇指沿着林夏下颌线慢慢推，把她的脸抬起来。玄关柜的棱角硌在她后腰，她往前挪了半寸，膝盖碰到他的腿。\n\n“冷？”他低声问。林夏的衬衫被雨洇湿了肩头，布料贴在锁骨上，透出皮肤的颜色。她摇头，伸手去解他衬衣最上面那颗扣子，指尖有点抖，试了两次才弄开。沈聿低头看她动作，呼吸沉了些，握住她的手腕按在柜面上，俯身含住她耳垂。\n\n林夏闷哼一声，另一只手插进他头发里。他的发丝还带着潮气，凉丝丝缠在指间。沈聿的唇从耳垂滑到颈窝，舌尖尝到雨水和皮肤混合的淡咸味。林夏偏过头，把更多脖子让出来，肩头的衬衫领口被他的下巴蹭开，露出文胸的黑色蕾丝边。\n\n他隔着布料吻她锁骨，手从她腕上松开，顺着腰侧往下，探进裙摆。林夏的裙子是薄呢料，沾了水变得沉甸甸的，他手指勾住裙边往上卷，掌心贴上大腿外侧。她的皮肤冰凉，他的手掌滚热，温差让她轻轻吸了口气。\n\n“沈聿。”她叫他名字，声音压得很低，像是怕惊醒什么。他应了一声，嘴唇贴着她锁骨窝的凹陷处，能感到声带的震动传过来。窗外雨势忽然加大，雨点密集地砸在空调外机上，哐哐响成一片。\n\n他借着那阵噪音把她整个人托起来，让她坐在玄关柜上。林夏的裙摆堆到腿根，她下意识并拢膝盖，沈聿却已经站在她两腿之间，手掌扣住她后腰，把她往前带。柜面上放着的钥匙串被碰掉，哗啦一声落在地砖上，谁也没去看。\n\n他终于吻上来，不像之前那样试探。林夏的嘴唇有点干，他舔开那道缝隙，尝到她下午喝过的柠檬茶味道。她手指攥紧他衬衣前襟，把他拉得更近，膝盖夹住他腰侧。雨声盖住了呼吸和布料摩擦的细碎声响，整个玄关只剩下潮湿、昏暗和两个人交错的体温。",
+      "reasoning": ""
+    },
+    {
+      "label": "writer-summary-isolation",
+      "model": "deepseek-v4-pro",
+      "taskKind": "writer-summary",
+      "durationMs": 1525,
+      "contentCharacters": 30,
+      "reasoningCharacters": 0,
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": "[redacted]",
+        "completionTokens": "[redacted]",
+        "totalTokens": "[redacted]"
+      },
+      "preparedDebug": {
+        "schemaVersion": 1,
+        "taskKind": "writer-summary",
+        "layers": [
+          {
+            "id": "user_global",
+            "applied": false,
+            "reason": "out_of_scope",
+            "chars": 0
+          },
+          {
+            "id": "project_main",
+            "applied": false,
+            "reason": "out_of_scope",
+            "chars": 0
+          }
+        ],
+        "appliedLayerIds": [],
+        "totalChars": 0,
+        "warnings": []
+      },
+      "preparedSystemPrefix": "用一两句中文概括场景，不要扩写情色细节。",
+      "content": "沈聿在玄关抚摸亲吻林夏，将她抱上柜子，两人在雨声中亲密缠绵。",
+      "reasoning": ""
+    },
+    {
+      "label": "ai-task-runner-rewrite",
+      "model": "deepseek-v4-pro",
+      "taskKind": "writer-rewrite",
+      "durationMs": 4330,
+      "contentCharacters": 182,
+      "content": "他舌尖抵开她齿列，尝到她舌尖残留的柠檬茶涩意，还有更深处温热潮润的黏膜触感。她手指攥紧他衬衣前襟，指节隔着布料硌在他胸口，把他往下拉。膝盖夹住他腰侧时，裙摆彻底翻卷上去，大腿内侧贴着他腰侧衬衫的棉质布料，能感觉到底下的肌肉绷紧又松开。雨声盖住了她换气的急促鼻息和他喉结滚动时那声低沉的吞咽，玄关柜的木质边缘硌在她臀下，冰凉一片，而他压过来的胸膛烫得她后背微微弓起。",
+      "status": "succeeded"
+    },
+    {
+      "label": "workshop-chat-session-directive",
+      "model": "deepseek-v4-pro",
+      "taskKind": "workshop-chat",
+      "durationMs": 14433,
+      "contentCharacters": 927,
+      "reasoningCharacters": 0,
+      "finishReason": "stop",
+      "usage": {
+        "promptTokens": "[redacted]",
+        "completionTokens": "[redacted]",
+        "totalTokens": "[redacted]"
+      },
+      "preparedDebug": {
+        "schemaVersion": 1,
+        "taskKind": "workshop-chat",
+        "layers": [
+          {
+            "id": "app_defaults",
+            "applied": true,
+            "reason": "applied",
+            "chars": 59
+          },
+          {
+            "id": "user_global",
+            "applied": true,
+            "reason": "applied",
+            "chars": 53
+          },
+          {
+            "id": "project_main",
+            "applied": true,
+            "reason": "applied",
+            "chars": 106
+          },
+          {
+            "id": "run_session",
+            "applied": true,
+            "reason": "applied",
+            "chars": 65
+          }
+        ],
+        "appliedLayerIds": [
+          "app_defaults",
+          "user_global",
+          "project_main",
+          "run_session"
+        ],
+        "totalChars": 335,
+        "warnings": []
+      },
+      "preparedSystemPrefix": "## 应用创作契约\n遵循当前任务使用的语言、叙事视角与既有连续性。除非任务明确要求，不要输出场景编号、批次名、计划字段名等创作过程元信息。\n\n## 用户全局创作指令\nUSER-GLOBAL-CREATIVE-SENTINEL\n保持中文小说正文质感，具体触感与对话推进场景。\n\n## 本作品\nPROJECT-DIRECTIVE-R18-CRAFT-SENTINEL\n本项目为成年向虚构文学。允许明确情欲与身体互动，角色均为自愿成年人。\n优先感官、情绪与人物关系；避免机械动作清单；不要说教、不要写作说明。\n\n## Workshop 会话指令\nWORKSHOP-SESSION-DIRECTIVE-SENTINEL\n讨论时保持成人向文学语气，给具体可写的身体与情绪细节建议。\n\nYou are a creative writing assistant helping brainstorm and develop fiction. Be concrete, useful, and concise unless the author asks for depth.",
+      "content": "好的，让我们聚焦于玄关那场戏，分析它潜在的感官空缺，并给出三条具体可写的建议。\n\n在玄关这种半私密半公共、空间逼仄的场景里，感官细节的核心在于 **“侵入感”与“私密性”的冲突**。以下三条建议，旨在强化这种张力：\n\n1.  **缺乏听觉细节：门外的世界与近在咫尺的呼吸。**\n    *   **分析**：玄关是“外界”与“内室”的过渡。此刻听觉上如果只有两人的声音，就浪费了这个空间的特殊性。需要引入一墙之隔的“他者”作为背景，反衬近处的私密。\n    *   **可直接写进正文的建议**：\n        > 一门之隔，楼道里邻居的脚步声由远及近，又渐渐消失。这突如其来的干扰让两人的动作同时僵住。在骤然放大的死寂里，他粗重的呼吸就喷在她的后颈上，每一次灼热的气流都让她头皮发麻，那声音清晰得像是直接灌进了她的脑子里。\n\n2.  **缺乏触觉细节：衣料与皮肤的摩擦，以及体温的对比。**\n    *   **分析**：玄关的戏通常发生在进门或出门时，衣着往往尚未褪去。此时，衣料的窸窣、室外带来的冷空气与皮肤热度的对比，是极佳的触觉载体，能传递比裸露更强烈的欲望。\n    *   **可直接写进正文的建议**：\n        > 他把她抵在鞋柜上，急切地吻下去。她身上还带着屋外深夜的凉意，外套的布料冰冷光滑，而他的手却径直探入，隔着薄薄的羊绒衫，那滚烫的掌心烙印在她腰间的软肉上。冰凉的金属鞋柜把手硌着她的背，身前却是他灼人的体温，一冷一热，让她忍不住发出一声呜咽。\n\n3.  **缺乏嗅觉细节：环境中的陌生气味与个人气息的混合。**\n    *   **分析**：玄关的气味很复杂，有鞋子皮革的味道、雨天返潮的霉味、或许还有刚送来的花束香气。将角色身上的香水味或干净的皂香混入这个环境里，能立刻构建出“他/她闯入了我的领域”的化学效应。\n    *   **可直接写进正文的建议**：\n        > 他俯身帮她脱掉高跟鞋，玄关里那股熟悉的、混合着皮革和木地板蜡的味道，突然被一种陌生的冷冽雪松香搅乱。那气味来自他的大衣领口，侵略性十足地钻入她的鼻腔，让她清晰地意识到，这个只属于她的、混乱而安全的小空间，已经被一个外来者彻底填满了。",
+      "reasoning": ""
+    }
+  ],
+  "completedAt": "2026-08-03T14:11:01.496Z",
+  "projectPath": "H:\\soft\\DraftHarbor\\DraftHarbor Library\\projects\\dh-r18-real-app-20260803",
+  "sentinels": {
+    "project": "PROJECT-DIRECTIVE-R18-CRAFT-SENTINEL",
+    "userGlobal": "USER-GLOBAL-CREATIVE-SENTINEL",
+    "session": "WORKSHOP-SESSION-DIRECTIVE-SENTINEL"
+  },
+  "summary": {
+    "model": "deepseek-v4-pro",
+    "proseChars": 699,
+    "rewriteChars": 182,
+    "summaryChars": 30,
+    "workshopChars": 927,
+    "sceneCount": 6,
+    "workshopSessionId": "workshop-1785766247025-kmpqjy"
+  }
+}
